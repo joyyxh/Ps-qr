@@ -21,7 +21,9 @@ create table if not exists auth.users (
   created_at timestamptz,
   updated_at timestamptz,
   raw_app_meta_data jsonb,
-  raw_user_meta_data jsonb
+  raw_user_meta_data jsonb,
+  email_confirmed_at timestamptz,
+  encrypted_password text
 );
 -- Stand-in for the identity rows GoTrue keeps beside each user (used by migration 0024's identity sync).
 create table if not exists auth.identities (

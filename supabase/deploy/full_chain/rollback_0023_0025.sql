@@ -75,10 +75,14 @@ drop function if exists public.owner_claim_undo(uuid);
 drop function if exists public.owner_claim_apply(uuid, text, text, text, text[]);
 drop function if exists public.owner_unconsume_claim_code(uuid, text);
 drop function if exists public.owner_consume_claim_code(uuid, text);
-drop function if exists public.owner_issue_claim_code(uuid, integer);
+drop function if exists public.owner_issue_claim_code(uuid, text, text[], text, integer);
+drop function if exists public.owner_revoke_claim_code(uuid, text, text);
 drop function if exists public.owner_legacy_user_for(text);
 drop function if exists public.owner_is_legacy(uuid);
 drop table if exists public.owner_claim_codes;
+-- EXPORT owner_claim_audit BEFORE running this file: dropping it deletes the audit history (docs/CLAIM_RUNBOOK.md).
+drop table if exists public.owner_claim_audit;
+drop function if exists public.owner_claim_audit_immutable();
 
 -- ----- 0023 -----
 drop policy if exists memberships_owner_insert on public.shop_memberships;

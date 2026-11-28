@@ -70,7 +70,7 @@ begin
     and public.owner_legacy_user_for(repeat('a', 260) || '@x.com') is null);
 
   -- ----- issuing codes -----
-  code := public.owner_issue_claim_code(legacy);
+  code := public.owner_issue_claim_code(legacy, 'Test operator', array['video_call','shop_order_evidence'], 'Test: checked on video and matched an order number');
   compact := replace(code, '-', '');
   perform pg_temp.check('C09 issued code has the XXXX-XXXX-XXXX-XXXX form in the safe alphabet',
     code ~ '^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}(-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}){3}$', code);
@@ -78,12 +78,12 @@ begin
     (select count(*) from public.owner_claim_codes where user_id = legacy and code_hash <> compact and code_hash like '$2%') = 1);
   perform pg_temp.check('C11 the code expires in about 72 hours',
     (select expires_at between now() + interval '71 hours' and now() + interval '73 hours' from public.owner_claim_codes where user_id = legacy));
-  perform pg_temp.expect_error('C12 a code cannot be issued for a staff-only user', '22023', format('select public.owner_issue_claim_code(%L)', staffer));
-  perform pg_temp.expect_error('C13 a code cannot be issued for a username account', '22023', format('select public.owner_issue_claim_code(%L)', newname));
-  perform pg_temp.expect_error('C14 a ttl above 168 hours is refused', '22023', format('select public.owner_issue_claim_code(%L, 500)', legacy));
-  code := public.owner_issue_claim_code(legacy);
+  perform pg_temp.expect_error('C12 a code cannot be issued for a staff-only user', '22023', format($f$select public.owner_issue_claim_code(%L, 'Test operator', array['video_call','shop_order_evidence'], 'Test: checked on video and matched an order number')$f$, staffer));
+  perform pg_temp.expect_error('C13 a code cannot be issued for a username account', '22023', format($f$select public.owner_issue_claim_code(%L, 'Test operator', array['video_call','shop_order_evidence'], 'Test: checked on video and matched an order number')$f$, newname));
+  perform pg_temp.expect_error('C14 a ttl above 168 hours is refused', '22023', format($f$select public.owner_issue_claim_code(%L, 'Test operator', array['video_call','shop_order_evidence'], 'Test: checked on video and matched an order number', 500)$f$, legacy));
+  code := public.owner_issue_claim_code(legacy, 'Test operator', array['video_call','shop_order_evidence'], 'Test: checked on video and matched an order number');
   compact := replace(code, '-', '');
-  perform pg_temp.check('C15 issuing again replaces the unused code', (select count(*) from public.owner_claim_codes where user_id = legacy and used_at is null) = 1);
+  perform pg_temp.check('C15 issuing again replaces the unused code', (select count(*) from public.owner_claim_codes where user_id = legacy and used_at is null and revoked_at is null) = 1 and (select count(*) from public.owner_claim_codes where user_id = legacy and revoked_at is not null) = 1);
 
   -- ----- consuming codes -----
   perform pg_temp.check('C16 a wrong code is refused', not public.owner_consume_claim_code(legacy, 'AAAAAAAAAAAAAAAA'));
@@ -153,12 +153,86 @@ begin
   perform pg_temp.check('C41 the undone account is legacy again', public.owner_is_legacy(legacy2));
 end $$;
 
+-- ----- verification, lock, revoke and the audit trail -----
+do $$
+declare
+  legacy   uuid := '10000000-0000-0000-0000-0000000000a1';
+  legacy2  uuid := '10000000-0000-0000-0000-0000000000a2';
+  code text; compact text; i integer; n integer;
+begin
+  perform pg_temp.expect_error('C50 an unconfirmed-email account needs two methods', '22023',
+    format($f$select public.owner_issue_claim_code(%L, 'Test operator', array['video_call'], 'Test: checked on video and matched an order number')$f$, legacy2));
+  perform pg_temp.expect_error('C51 two methods are not enough without in person or video', '22023',
+    format($f$select public.owner_issue_claim_code(%L, 'Test operator', array['phone_callback_known_number','shop_documents'], 'Test: phoned the shop and saw documents')$f$, legacy2));
+  perform pg_temp.expect_error('C52 an unknown method is refused', '22023',
+    format($f$select public.owner_issue_claim_code(%L, 'Test operator', array['video_call','telepathy'], 'Test: checked on video and matched an order number')$f$, legacy2));
+  perform pg_temp.expect_error('C53 short evidence is refused', '22023',
+    format($f$select public.owner_issue_claim_code(%L, 'Test operator', array['video_call','shop_documents'], 'ok')$f$, legacy2));
+  perform pg_temp.expect_error('C54 a missing verifier name is refused', '22023',
+    format($f$select public.owner_issue_claim_code(%L, '', array['video_call','shop_documents'], 'Test: checked on video and matched an order number')$f$, legacy2));
+
+  update auth.users set email_confirmed_at = now() where id = legacy2;
+  code := public.owner_issue_claim_code(legacy2, 'Test operator', array['phone_callback_known_number'], 'Test: called the number on file and matched the shop name');
+  perform pg_temp.check('C55 a confirmed-email account needs one method', code is not null);
+
+  perform pg_temp.check('C56 the audit row records who, how and what was checked, and that the email was confirmed',
+    (select verified_by = 'Test operator' and methods = array['phone_callback_known_number'] and email_confirmed
+            and evidence like 'Test: called the number%' and actor = session_user
+       from public.owner_claim_audit where user_id = legacy2 and event = 'code_issued' order by id desc limit 1));
+
+  code := public.owner_issue_claim_code(legacy2, 'Test operator', array['phone_callback_known_number'], 'Test: called the number on file and matched the shop name');
+  compact := replace(code, '-', '');
+  perform pg_temp.check('C57 issuing again revokes the old code and records the replacement',
+    (select count(*) from public.owner_claim_codes where user_id = legacy2 and revoked_at is not null) = 1
+    and (select count(*) from public.owner_claim_audit where user_id = legacy2 and event = 'code_replaced') = 1);
+
+  perform pg_temp.check('C58 a revoked code is refused', public.owner_revoke_claim_code(legacy2, 'Test operator', 'Test: wrong person') is true
+    and not public.owner_consume_claim_code(legacy2, compact));
+  perform pg_temp.check('C59 revoking with nothing to revoke returns false', public.owner_revoke_claim_code(legacy2, 'Test operator', 'Test: nothing left') is false);
+  perform pg_temp.expect_error('C60 a revoke needs a reason', '22023', format($f$select public.owner_revoke_claim_code(%L, 'Test operator', '')$f$, legacy2));
+
+  code := public.owner_issue_claim_code(legacy2, 'Test operator', array['phone_callback_known_number'], 'Test: called the number on file and matched the shop name');
+  compact := replace(code, '-', '');
+  for i in 1..10 loop
+    perform public.owner_consume_claim_code(legacy2, 'AAAAAAAAAAAAAAAA');
+  end loop;
+  perform pg_temp.check('C61 ten wrong attempts lock the code',
+    (select locked_at is not null and failed_attempts = 10 from public.owner_claim_codes where user_id = legacy2 and revoked_at is null and used_at is null order by id desc limit 1));
+  perform pg_temp.check('C62 the right code is refused once the code is locked', not public.owner_consume_claim_code(legacy2, compact));
+  perform pg_temp.check('C63 the audit records ten rejections and one lock',
+    (select count(*) from public.owner_claim_audit where user_id = legacy2 and event = 'code_rejected') = 10
+    and (select count(*) from public.owner_claim_audit where user_id = legacy2 and event = 'code_locked') = 1);
+
+  n := (select count(*) from public.owner_claim_audit where user_id = legacy2);
+  perform public.owner_consume_claim_code(legacy2, 'BBBBBBBBBBBBBBBB');
+  perform pg_temp.check('C64 attempts with no live code add nothing to the audit table', (select count(*) from public.owner_claim_audit where user_id = legacy2) = n);
+
+  perform pg_temp.check('C65 the whole claim of the first account left a complete trail',
+    (select string_agg(event, ',' order by id) from public.owner_claim_audit where user_id = legacy
+       and event in ('code_issued','code_consumed','code_reopened','claim_applied','claim_undone','identity_synced')) is not null
+    and exists (select 1 from public.owner_claim_audit where user_id = legacy and event = 'code_consumed')
+    and exists (select 1 from public.owner_claim_audit where user_id = legacy and event = 'claim_applied')
+    and exists (select 1 from public.owner_claim_audit where user_id = legacy and event = 'identity_synced'));
+
+  perform pg_temp.check('C66 no code, hash, password or email is written to the audit table',
+    not exists (select 1 from public.owner_claim_audit a
+                 where a.detail::text ~* '(\$2[aby]\$|password|@example\.com)' or coalesce(a.evidence, '') ~* '\$2[aby]\$'));
+
+  perform pg_temp.expect_error('C67 an audit row cannot be updated', '42501', $q$update public.owner_claim_audit set verified_by = 'x'$q$);
+  perform pg_temp.expect_error('C68 an audit row cannot be deleted', '42501', $q$delete from public.owner_claim_audit$q$);
+  perform pg_temp.expect_error('C69 the audit table cannot be truncated', '42501', $q$truncate public.owner_claim_audit$q$);
+  perform pg_temp.check('C70 the audit table is closed to the app roles',
+    (select relrowsecurity from pg_class where oid = 'public.owner_claim_audit'::regclass)
+    and not has_table_privilege('anon', 'public.owner_claim_audit', 'select')
+    and not has_table_privilege('authenticated', 'public.owner_claim_audit', 'select'));
+end $$;
+
 -- ----- who may call what -----
 do $$
 declare fn text; r text; granted boolean;
 begin
   foreach fn in array array[
-    'owner_is_legacy(uuid)', 'owner_legacy_user_for(text)', 'owner_issue_claim_code(uuid,integer)',
+    'owner_is_legacy(uuid)', 'owner_legacy_user_for(text)', 'owner_issue_claim_code(uuid,text,text[],text,integer)', 'owner_revoke_claim_code(uuid,text,text)',
     'owner_consume_claim_code(uuid,text)', 'owner_unconsume_claim_code(uuid,text)',
     'owner_claim_apply(uuid,text,text,text,text[])', 'owner_claim_undo(uuid)', 'owner_claim_sync_identity(uuid,text)']
   loop
@@ -176,14 +250,14 @@ begin
     (select bool_and(coalesce(p.proconfig, '{}') @> array['search_path=""'])
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname in ('owner_is_legacy','owner_legacy_user_for','owner_issue_claim_code',
-        'owner_consume_claim_code','owner_unconsume_claim_code','owner_claim_apply','owner_claim_undo','owner_claim_sync_identity')));
+        'owner_consume_claim_code','owner_unconsume_claim_code','owner_claim_apply','owner_claim_undo','owner_claim_sync_identity','owner_revoke_claim_code')));
 end $$;
 
 -- as the app roles, the functions and the table are closed
 set role authenticated;
 do $$ begin
   perform pg_temp.expect_error('C46 a signed-in user cannot call the issue function', '42501',
-    $q$select public.owner_issue_claim_code('10000000-0000-0000-0000-0000000000a1')$q$);
+    $q$select public.owner_issue_claim_code('10000000-0000-0000-0000-0000000000a1', 'x operator', array['in_person'], 'twenty characters of evidence')$q$);
   perform pg_temp.expect_error('C47 a signed-in user cannot read claim codes', '42501', $q$select * from public.owner_claim_codes$q$);
 end $$;
 reset role;

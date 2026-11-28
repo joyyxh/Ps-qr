@@ -66,7 +66,7 @@ echo "== owner guard probe passed"
 
 # Suite name and the minimum number of checks it had when this harness was written.
 SUITES=(stage1_isolation stage3_owner stage4_files stage5_orders stage6_features stage7_stats stage8_print stage9_upi stage10_claim stage11_hardening)
-MINIMUM=(30 30 23 23 42 54 48 12 70 12)
+MINIMUM=(30 30 23 23 42 54 48 12 94 11)
 
 overall=0
 for index in "${!SUITES[@]}"; do
@@ -89,8 +89,35 @@ for index in "${!SUITES[@]}"; do
   "${PSQL[@]}" -d postgres -c "drop database if exists \"$db\""
 done
 
+# Second pass: the order flood protection PROPOSAL (supabase/proposals/). It is not a migration. These suites run on a
+# copy of the template with the proposal applied: the new suite, plus the order, UPI and feature suites, to show the
+# proposal does not break placing an order.
+PROPOSAL="$ROOT/supabase/proposals/0026_order_flood_protection_PROPOSAL.sql"
+PROPOSAL_SUITES=(stage12_flood stage5_orders stage9_upi stage6_features)
+PROPOSAL_MINIMUM=(17 23 12 42)
+for index in "${!PROPOSAL_SUITES[@]}"; do
+  suite="${PROPOSAL_SUITES[$index]}"
+  db="base_run_prop_$suite"
+  echo "== $suite (with the 0026 proposal applied)"
+  "${PSQL[@]}" -d postgres -c "drop database if exists \"$db\"" -c "create database \"$db\" template \"$TEMPLATE\""
+  "${PSQL[@]}" -d "$db" -f "$PROPOSAL" >/dev/null
+  set +e
+  psql -X -q --csv -v ON_ERROR_STOP=1 -d "$db" -f "$ROOT/supabase/tests/${suite}_tests.sql" \
+    > "$OUT/prop_$suite.csv" 2> "$OUT/prop_$suite.err"
+  rc=$?
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    echo "$suite: psql exit $rc, the suite aborted"
+    cat "$OUT/prop_$suite.err"
+    overall=1
+  elif ! python3 "$HERE/check_results.py" "$OUT/prop_$suite.csv" "$suite" "${PROPOSAL_MINIMUM[$index]}"; then
+    overall=1
+  fi
+  "${PSQL[@]}" -d postgres -c "drop database if exists \"$db\""
+done
+
 if [ "$overall" -eq 0 ]; then
-  echo "== base SQL suites: all ten passed"
+  echo "== base SQL suites: all ten passed, and the proposal suites passed"
 else
   echo "== base SQL suites: at least one suite failed" >&2
 fi

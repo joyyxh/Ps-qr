@@ -68,7 +68,7 @@ say "4. claim path for one legacy owner (ravi); sita and mohan stay legacy"
 RAVI=a0000000-0000-0000-0000-000000000001
 q "$DB" -At -c "select string_agg(u.email, ', ' order by u.email) from auth.users u where public.owner_is_legacy(u.id)" > "$OUT/legacy_list.txt"
 echo "   legacy owners found: $(cat "$OUT/legacy_list.txt")"
-CODE="$(q "$DB" -At -c "select public.owner_issue_claim_code('$RAVI')")"
+CODE="$(q "$DB" -At -c "select public.owner_issue_claim_code('$RAVI', 'Rehearsal operator', array['video_call','shop_order_evidence'], 'Rehearsal: identity checked on video and matched to an order number')")"
 COMPACT="${CODE//-/}"
 [ "$(q "$DB" -At -c "select public.owner_consume_claim_code('$RAVI', '$COMPACT')")" = t ] || fail "claim code was not accepted"
 q "$DB" -1 <<SQL
@@ -78,6 +78,7 @@ update auth.users set email = 'ravi_prints@accounts.qrquick.invalid', raw_app_me
 select public.owner_claim_sync_identity('$RAVI', 'ravi_prints@accounts.qrquick.invalid');
 SQL
 q "$DB" -At -c "select count(*) from public.owner_usernames where user_id = '$RAVI' and username = 'ravi_prints'" | grep -qx 1 || fail "username not reserved"
+[ "$(q "$DB" -At -c "select string_agg(event, ',' order by id) from public.owner_claim_audit where user_id = '$RAVI'")" = "code_issued,code_consumed,claim_applied,identity_synced" ] || fail "claim audit trail is not the expected sequence"
 q "$DB" -At -c "select public.owner_is_legacy(id)::text from auth.users where id = '$RAVI'" | grep -qx false || fail "ravi still legacy"
 q "$DB" -At -c "select count(*) from auth.users where public.owner_is_legacy(id)" | grep -qx 2 || fail "the other two should stay legacy"
 snap "$DB" after_claim

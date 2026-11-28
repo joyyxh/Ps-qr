@@ -29,24 +29,16 @@ end $$;
 
 do $$
 declare
-  limited_ip text := '203.0.113.77';
   fresh_ip   text := '203.0.113.78';
-  rec record;
   bad int;
 begin
-  -- The limited address has used its 60 orders for this hour.
-  perform set_config('request.headers', json_build_object('x-forwarded-for', limited_ip)::text, true);
-  insert into public.rate_limits (key, window_start, hits) values ('order:' || public.request_client_key(), now(), 60);
-
-  perform pg_temp.check('H01 a connection over the order limit is refused (four-argument place_order)',
-    pg_temp.as_anon(limited_ip, $q$select public.place_order('no-such-shop', '[]'::jsonb, null, 'cash')$q$) = '54000');
-  perform pg_temp.check('H02 a connection over the order limit is refused (three-argument place_order)',
-    pg_temp.as_anon(limited_ip, $q$select public.place_order('no-such-shop', '[]'::jsonb, null)$q$) = '54000');
-  perform pg_temp.check('H03 a different connection is not limited (reaches the shop lookup)',
+  perform pg_temp.check('H01 place_order is unchanged by 0025: a missing shop still reaches the shop lookup',
     pg_temp.as_anon(fresh_ip, $q$select public.place_order('no-such-shop', '[]'::jsonb, null, 'cash')$q$) = 'P0002');
-  perform pg_temp.check('H04 a refused call does not raise the counter past the limit',
-    (select hits from public.rate_limits where key = 'order:ip:' || encode(sha256(convert_to(limited_ip, 'UTF8')), 'hex')) = 60);
-  perform pg_temp.check('H05 order tracking is still limited per connection (unchanged)',
+  perform pg_temp.check('H02 the three-argument place_order is unchanged too',
+    pg_temp.as_anon(fresh_ip, $q$select public.place_order('no-such-shop', '[]'::jsonb, null)$q$) = 'P0002');
+  perform pg_temp.check('H03 quote_order is still STABLE (read-only)',
+    (select provolatile = 's' from pg_proc where oid = 'public.quote_order(text,jsonb)'::regprocedure));
+  perform pg_temp.check('H04 order tracking is still limited per connection (unchanged)',
     pg_temp.as_anon(fresh_ip, $q$select public.track_order('NOPE')$q$) in ('none'));
 
   -- Trigger functions are no longer API-callable by app roles.
