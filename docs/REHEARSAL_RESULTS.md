@@ -16,7 +16,7 @@ user), 3 shops, 4 owner/staff memberships, 4 services (one inactive), 3 orders, 
 `0022_owner_guard_at_commit`, `0023_owner_write_policies_and_indexes`, `0024_owner_legacy_claim`,
 `0025_security_hardening`. The script refuses to run if the migration folder differs from this list (so a forgotten or
 Chain A file is caught). Dependencies: 0015 needs `is_shop_owner` (0001); 0016 and 0017 need 0015; 0021 needs 0010's
-rate limiter and `pgcrypto`; 0024 needs 0021 and `owner_replace_recovery_codes`; 0025 needs 0010's `consume_rate_limit`.
+rate limiter and `pgcrypto`; 0024 needs 0021 and `owner_replace_recovery_codes`.
 
 ## Results
 

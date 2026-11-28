@@ -26,20 +26,31 @@ where public.owner_is_legacy(u.id)
 order by u.email;
 ```
 
-## Steps for each owner
+## Steps for each owner (all three owners; do not run until you approve the environment)
 
-1. **Verify the person.** Contact them on a channel you already trust for that shop (the phone number on the shop, not
-   the email in the claim). Ask for something only the shop owner knows (for example the last order's tracking code).
-2. **Issue the code** in the SQL editor. It prints once and is valid 72 hours; only its bcrypt hash is stored:
+1. **Verify the person, then record how.** The database refuses to issue a code without a named verifier (3 to 100 characters),
+   at least one method, and written evidence (20 to 1000 characters). Allowed methods: `in_person`, `video_call` (owner shows ID
+   and the shop), `phone_callback_known_number` (call the number already on the shop's page, never one supplied in the claim),
+   `shop_order_evidence` (matches a recent order: tracking code, amount, date), `shop_documents`. **Enforced for accounts whose
+   email was never confirmed (A and B): at least two different methods, one of them `in_person` or `video_call`.** Owner C (confirmed
+   email) needs one. Never treat the unconfirmed email as proof.
+2. **Issue the code** in the SQL editor. It prints once; only its bcrypt hash is stored; default 72 hours, 1 to 168 allowed:
    ```sql
-   select public.owner_issue_claim_code('<auth user id>');            -- default 72 hours
-   select public.owner_issue_claim_code('<auth user id>', 24);        -- or a shorter life, 1 to 168 hours
+   select public.owner_issue_claim_code(
+     '<auth user id>', '<your name>', array['video_call','shop_order_evidence'],
+     'Video call: owner showed ID and the shop; quoted order QQ-XXXX of 2026-11-20, amount matched', 72);
    ```
-   Issuing again replaces any unused code.
-3. **Send the code** by a different channel from the one used to verify (for example read it over the phone).
-4. The owner opens the app, taps *Already have a shop with an email sign-in? Move it to a username*, and enters the old
-   email, the claim code, a new username and password, and accepts the Terms and Privacy Policy.
-5. The app shows ten new recovery codes once. The old email and password stop working.
+   Issuing again revokes any unused code. To cancel one: `select public.owner_revoke_claim_code('<auth user id>', '<your name>', '<reason>');`
+3. **Send the code** by a different channel from the one used to verify (read it over the phone).
+4. The owner opens the app, taps *Already have a shop with an email sign-in? Move it to a username*, enters the old email,
+   the code, a new username and password, and accepts the Terms and Privacy Policy.
+5. The app shows ten recovery codes once. The old email and password stop working.
+
+Codes are single use, expire, and lock after 10 wrong attempts (issue a new one after verifying again). Every issue, revoke,
+wrong attempt, use and rollback writes an append-only row to `owner_claim_audit`:
+```sql
+select at, event, user_id, actor, verified_by, methods, evidence, detail from public.owner_claim_audit order by at;
+```
 
 ## What the server checks, in order
 
@@ -50,7 +61,7 @@ through the admin API → identity row synced → signed in.
 
 If the auth update fails, `owner_claim_undo` removes the username, acceptances and recovery codes and the code is
 re-opened; the legacy account is unchanged. All of this is covered by unit tests (11) and the SQL suite `stage10`
-(70 checks).
+(94 checks).
 
 ## Rehearsal evidence
 

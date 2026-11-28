@@ -10,7 +10,7 @@ Intentionally public: customers have no account.
 
 | Function | Reads/writes | Finding | Action |
 |---|---|---|---|
-| `place_order` (both) | Inserts an order, claims uploaded files | **Real gap: no rate limit.** Anyone could create unlimited orders and claim other people's uploaded files for a shop | **Fixed in 0025**: 60 orders per hour per connection (same limiter and client key as `track_order`), error `54000`. Numbers are an owner decision |
+| `place_order` (both) | Inserts an order, claims uploaded files | **Real gap: no rate limit.** Anyone could create unlimited orders and claim other people's uploaded files for a shop | **Open, not fixed by 0025.** A per-connection limit was tested and is bypassable by a client-supplied header (probe run 46146012770). Layered per-shop design in the unapplied 0026 proposal; see `DECISIONS.md` item 1 |
 | `quote_order` | Read-only price of a basket for an open shop | Low. It exposes only what a visitor can already read (open shops, active prices). Limiting it needs it to become `VOLATILE`, which changes how PostgREST calls it | **Left as is, with this reason** |
 | `track_order` | Returns one order by tracking code | Already rate limited at 30 per minute per connection; a code has about 40 bits | **Left as is** |
 | `_place_order_core` and other `_` helpers | internal | Not executable by anon or authenticated | none |
@@ -48,6 +48,6 @@ service role and definer functions touch them. `owner_claim_codes` (0024) follow
 
 ## Decisions that need the owner
 
-1. Order limit: 60 per hour per connection is a guess. A busy campus network shares one address. Raise or lower?
+1. Order limit: see `DECISIONS.md` item 1 (layered design and proposed numbers).
 2. Cap on shops per owner (`create_shop`)?
 3. Keep `quote_order` unlimited (recommended), or accept the `VOLATILE` change and limit it?

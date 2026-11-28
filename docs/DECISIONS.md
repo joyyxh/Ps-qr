@@ -2,24 +2,33 @@
 
 Nothing below has been chosen or applied. Each item says what happens if you accept the default and what changes if you don't.
 
-## 1. Order rate limit (0025)
-**Recommended default: 60 orders per hour per connection (as written).**
-- Accept: one device or network can create at most 60 orders an hour, so a flood is capped at about 1,440 a day per connection. A single print shop's customers will not come near this.
-- Risk of too low: customers behind one shared address (a campus network) are refused with "try again later" during a rush. Risk of too high: less protection.
-- The limit does not stop an attacker who uses many addresses. It is a brake, not a wall.
-- Changing the number later is a one-line migration. Choose a different number if you expect more than 60 real orders an hour from one network.
+## 1. Order flood protection (replaces "60 per connection")
+**Finding.** I did not implement a per-connection limit because a connection cannot be identified reliably. On staging
+(probe run 46146012770) a caller who sent their own `X-Forwarded-For` or `CF-Connecting-IP` header got 0 of 40 requests
+refused, against 10 of 40 for a plain caller. The existing limiter in 0010 (`track_order`, staging only) has the same flaw, and
+production has no limiter at all. A customer is anonymous: there is no account, so the server has nothing a client cannot change except
+the shop being ordered from, and the address added by the platform's own proxy.
+
+**Recommended design** (`supabase/proposals/0026_order_flood_protection_PROPOSAL.sql`, tested by the base harness, not applied, not in any approval package):
+- Layer 1, per shop, cannot be bypassed: at most N order attempts per shop per hour. Worst case a flood fills this and customers of that one shop wait, but it cannot create unlimited orders or files for the owner.
+- Layer 2, per address, defence in depth: use the right-most `X-Forwarded-For` entry (added by the platform, not the caller). Enabled only if staging step S7 proves it; otherwise dropped.
+- Layer 3: `quote_order` (item 3).
+
+**Numbers I propose, for you to change:** 60 orders per address per hour and 200 per shop per hour. Too low blocks a genuine rush at one shop; too high weakens the brake. These are one-line changes before apply.
+**Your decision:** accept the layered design and the numbers (or give yours), and approve S7 on staging.
 
 ## 2. Maximum shops per owner
-**Recommended default: 3 per account, enforced in `create_shop`. Not implemented yet.**
-- Accept: I add it as migration 0026 once you confirm the number. Existing accounts are untouched (the most any account has today is 2).
-- Without a cap, any signed-in account can create unlimited shops. Today that includes the 3 production accounts that have a confirmed email and a password (one of them is owner C) (they can sign in to the auth API directly). The cap limits what a stolen or abusive account can do.
-- A cap that is too low blocks a genuine multi-branch owner; they would need an operator to raise it.
+**Decision recorded: no cap for now.** Nothing is implemented and nothing will be until there is a demonstrated business or
+security reason. What I will do instead: report shops per owner in the operations checks so growth is visible, and revisit when
+an account creates an unusual number (a threshold you choose). The risk that remains is that any signed-in account can create
+unlimited shops. Accounts are creatable only through `owner-auth` (breach-checked, rate-limited), which limits that risk.
 
-## 3. `quote_order` and VOLATILE
-**Recommended default: leave it STABLE and unlimited.**
-- It only returns prices a visitor can already see (open shops, active services). Nothing is written.
-- Rate limiting it requires VOLATILE, which stops PostgREST treating it as a read-only GET and changes how clients call it. That risks the customer order flow for little gain.
-- If a flood of quotes ever becomes a cost problem, put a limit in front (the edge or the CDN) rather than in the function.
+## 3. `quote_order`
+- **Is it read-only? Yes.** It computes a price from open shops and active services a visitor can already see. It writes nothing.
+- **Why STABLE today:** that is the honest label for a function that does not write. A STABLE function cannot count calls.
+- **Why the proposal makes it VOLATILE:** counting calls means writing a counter row, and Postgres only allows that in a VOLATILE function. It still returns the same price. Because the app already calls every function by POST, callers are unaffected (an earlier note of mine said otherwise; that was wrong).
+- **Abuse protection proposed instead of unlimited:** 120 quotes per address per minute and 600 per shop per minute (inside the 0026 proposal). Genuine use is a handful per order. A flood costs database time, not data.
+**Your decision:** accept these numbers, or give yours.
 
 ## 4. Dashboard settings (B1, B3, B8)
 Exact steps are in `DASHBOARD_SETTINGS.md`. **Nothing was changed.**
@@ -35,7 +44,7 @@ Exact steps are in `DASHBOARD_SETTINGS.md`. **Nothing was changed.**
 - Process and the identity check for the two accounts without passwords: `CLAIM_RUNBOOK.md`.
 
 ## 6. Approvals needed (nothing proceeds without them)
-Staging package (S1 to S6): `STAGING_APPROVAL.md`. Production package: `PRODUCTION_APPROVAL.md`. Migration detail: `MIGRATION_REFERENCE.md`.
+Staging package (S1 to S7): `STAGING_APPROVAL.md`. Production package: `PRODUCTION_APPROVAL.md`. Migration detail: `MIGRATION_REFERENCE.md`.
 Staging comes first and production only after staging passes.
 
 ## 7. The other six production accounts
