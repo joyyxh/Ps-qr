@@ -1,5 +1,7 @@
 # Staging approval package (nothing here has been run)
 
+**Start with the one-page `STAGING_DECISION_SHEET.md`** (S1 to S7 side by side). Ledger and numbering facts: `MIGRATION_LEDGER_MAP.md`. Limits: `RATE_LIMITS.md`.
+
 Target: staging Supabase project `nbzojqlqkrydcjtogwrb` (test data only). **No step has been taken and none will be
 until you approve it.** Production is a separate document: `PRODUCTION_APPROVAL.md`.
 
@@ -20,7 +22,7 @@ Apply the files unchanged, each as its own migration, in this order. 0010 and 00
 
 | Step | File | Needs |
 |---|---|---|
-| S1a | `0015_licence_foundation.sql` | none |
+| S1a | `0015_licence_foundation.sql` | none (rollback: `full_chain/rollback_0015_0017.sql`) |
 | S1b | `0016_licence_admin_rpcs.sql` | 0015 |
 | S1c | `0017_licence_admin_read_rpcs.sql` | 0015, 0016 |
 | S2 | `0023_owner_write_policies_and_indexes.sql` | 0022 |

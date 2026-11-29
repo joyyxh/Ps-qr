@@ -1,0 +1,59 @@
+# Expected schema roll-ups (schema_fingerprint_rollup.sql) for the STAGING path, computed on a local PG16 database built from migrations.
+# columns/constraints/functions/indexes/policies/rls/triggers : count hash. Compare read-only against staging after each step.
+# Steps below apply to a database that starts at the verified staging state (0001-0010 + 0018-0022).
+## START (verified equal to staging 2026-11-28)
+columns 16 a043f988e7126f75a1379c91f3d1930c
+constraints 116 fbac92bc4d662b47d5c9ad2574720382
+functions 53 b5c949f46c77f190311f18193f270d0b
+indexes 51 11aa7c641a3a51e5bcc32cb01ec23240
+policies 16 7556b3d3d4c4ce294635f6d344a21c77
+rls 16 276197322fb4c704c37289aee460406d
+triggers 7 9b3a95afacc5773e8a419f35f72dd0e4
+## after S1a (0015_licence_foundation)
+columns 23 ac81f49664b9572e5bfada1d01791957
+constraints 151 0ff792cb30c15509c0e29469bda60141
+functions 62 9fc5d1a411365b640b35ab755de28d4c
+indexes 64 98a84081215327e5f1915f0329c113d1
+policies 16 7556b3d3d4c4ce294635f6d344a21c77
+rls 23 50a6ddaa098b1d0dd7f0da88319940b9
+triggers 19 a51a4b4bfbdfcc7fa182ac5685078d2d
+## after S1b (0016_licence_admin_rpcs)
+columns 24 04f0e8b331bc5b43e24c931dd0439269
+constraints 152 8d0401df53cdc2efe832da976a9e4e04
+functions 88 0d0e930e1441e1371788ed70666e88e3
+indexes 65 2f2d50266da6998dcaa17d5d6c957cb7
+policies 16 7556b3d3d4c4ce294635f6d344a21c77
+rls 24 a4a49a00fcb6f7e512b17a86919ee0e3
+triggers 19 a51a4b4bfbdfcc7fa182ac5685078d2d
+## after S1c (0017_licence_admin_read_rpcs)
+columns 24 04f0e8b331bc5b43e24c931dd0439269
+constraints 152 8d0401df53cdc2efe832da976a9e4e04
+functions 92 9acdb119abe5bf2e42662aa97e7a0129
+indexes 68 048f9085895cd577a65c35244cd25dad
+policies 16 7556b3d3d4c4ce294635f6d344a21c77
+rls 24 a4a49a00fcb6f7e512b17a86919ee0e3
+triggers 19 a51a4b4bfbdfcc7fa182ac5685078d2d
+## after S2 (0023_owner_write_policies_and_indexes)
+columns 24 04f0e8b331bc5b43e24c931dd0439269
+constraints 152 8d0401df53cdc2efe832da976a9e4e04
+functions 92 9acdb119abe5bf2e42662aa97e7a0129
+indexes 72 ab6515b3d1947451d8a48f84292e9825
+policies 20 acae938473f658365d090954583db12a
+rls 24 a4a49a00fcb6f7e512b17a86919ee0e3
+triggers 19 a51a4b4bfbdfcc7fa182ac5685078d2d
+## after S3 (0024_owner_legacy_claim)
+columns 26 83b32730a8d92e568d66293a77df7689
+constraints 156 f33281ebf45987946117d553a690691a
+functions 102 81fbb90f21643f4516966ea117c434f5
+indexes 76 39ab5ff5588b2765f52a1bb3321ac883
+policies 20 acae938473f658365d090954583db12a
+rls 26 616e92c3a1debdaacc52e9a50b2c8886
+triggers 21 dcd524293f88682e0c133dd7068b04ac
+## after S4 (0025_security_hardening)
+columns 26 83b32730a8d92e568d66293a77df7689
+constraints 156 f33281ebf45987946117d553a690691a
+functions 102 c75d30af99f57eaef6a43720dcc042f6
+indexes 76 39ab5ff5588b2765f52a1bb3321ac883
+policies 20 acae938473f658365d090954583db12a
+rls 26 616e92c3a1debdaacc52e9a50b2c8886
+triggers 21 dcd524293f88682e0c133dd7068b04ac
