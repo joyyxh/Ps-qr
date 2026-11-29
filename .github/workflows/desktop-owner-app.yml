@@ -97,7 +97,7 @@ jobs:
           echo "Build id: $VERSION-$SHORT_SHA (commit $GITHUB_SHA). Distribution: $DIST. Windows signing: $SIGNING."
 
       - name: Install the Electron shell and the packager (pinned in desktop/package.json)
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Copy the shared web app as the TEST build for the staging project
         run: npm run copy-web:staging-package

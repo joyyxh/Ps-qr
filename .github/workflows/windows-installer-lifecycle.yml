@@ -45,7 +45,7 @@ jobs:
       - name: Install packager and copy the TEST web app
         run: |
           $ErrorActionPreference = 'Stop'
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run copy-web:staging-package
 
       - name: Prepare NSIS 3.11 (nsis-3.11 only)

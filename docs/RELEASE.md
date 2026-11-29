@@ -177,3 +177,18 @@ Test builds and distributable builds:
 | Android | debug or test-signed APK, staging backend | APK/AAB signed with the owner's upload key, `RELEASE` |
 
 Windows is release-ready only after `PHYSICAL_ACCEPTANCE.md` section F passes on a physical Windows 11 PC with the signed MSI.
+
+## Reproducible builds and checksums
+
+What is pinned: Electron 33.4.11 and electron-builder 25.1.8 (exact versions), the desktop dependency tree
+(`desktop/package-lock.json`, installed with `npm ci`), the mobile tree (`mobile/package-lock.json`, `npm ci`), Node 22 and
+the test browser (Playwright 1.63.0). Every build records its commit, version and build id in `BUILD-INFO-*.txt`, and every
+artifact set carries `SHA256SUMS-*.txt` made in the same run.
+
+What this does **not** promise: bit-identical installers. MSI and NSIS embed timestamps and product identifiers, and signing
+adds a timestamped signature, so two builds of the same commit have different hashes. The checksum identifies the file you
+published; it is not a way to rebuild the same bytes. To check a download: compare its SHA-256 with `SHA256SUMS-*.txt` from the
+workflow run named in the release notes, and compare the commit in `BUILD-INFO-*.txt` with the release commit.
+
+Release checklist for each platform: build from a clean checkout of the release commit, confirm the signature step passes
+(`Valid` for Windows, the release key for Android), publish the file together with its `SHA256SUMS` and `BUILD-INFO`.

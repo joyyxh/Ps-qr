@@ -43,3 +43,17 @@ packaged-app smoke test against the installed copy and uninstalls it.
 1. A Windows code-signing certificate (owner buys it; see `RELEASE.md`). Prefer one that works with `signtool` for MSI.
 2. The Windows 11 physical acceptance test with the **signed** MSI.
 3. Decide whether the NSIS setup is shipped at all (recommended: no).
+
+## Release decision and gates (2026-11-29)
+
+**Primary target: the signed MSI.** `desktop-owner-app.yml` builds it on every run and, for a release (`release=true`), ships
+the MSI alone. **NSIS 3.11 is an optional alternative**, shipped only when `include_nsis` is ticked, and only because it has
+now passed the same lifecycle gate. NSIS 3.0.4.1 (the stub bundled with electron-builder 25) is retired from release.
+
+Lifecycle gate (`windows-installer-lifecycle.yml`, run 46256841463): on three fresh runners per variant, install 1.0.1, install
+1.0.2 over it, check there is exactly one installed entry at 1.0.2 and that user data in `%APPDATA%\QRquick` survived, then
+uninstall and check the program and the entry are gone. **MSI 3 of 3 passed; NSIS 3.11 3 of 3 passed.**
+
+**Windows is not release-ready.** Still required before anyone calls it so: (1) a code-signing certificate and a signed MSI that
+passes the signature check in the workflow, and (2) the physical Windows 11 acceptance test with that signed MSI
+(`PHYSICAL_ACCEPTANCE.md` section F). CI runners are not the user's hardware, and an unsigned MSI shows a SmartScreen warning.
