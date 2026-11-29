@@ -20,6 +20,8 @@ built to staging's state gives **exactly the same schema (all seven roll-up clas
 numeric order to a production-state database (columns 26, constraints 156, functions 102, indexes 76, policies 20, RLS 26,
 triggers 21). Expected roll-ups after each staging step are in `supabase/deploy/approval/EXPECTED_ROLLUPS.txt`.
 
+**Impact assessment:** `CHAIN_A_IMPACT.md` (no production data depends on it; three of its four migrations are features that would not be delivered).
+
 **Open item for you:** whether Chain A (email-code registration, service options, order workflow) is dropped for good, now
 that owners use usernames (0021), or whether you can supply commit `37e4623`. It does not block S1 to S7. It does block the
 Stage 7F print refusal feature, which is not built.

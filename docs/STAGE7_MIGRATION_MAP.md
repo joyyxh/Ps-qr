@@ -14,7 +14,7 @@ Status: approved by the owner on 2026-11-14 (D-MIG Option B). This file is the m
 | 0015 | `0015_licence_foundation.sql` | Written as `0011_licence_foundation.sql` in the decision records to 2026-11-10 | Committed on this branch (`c5e573b`) |
 | 0016 | `0016_licence_admin_rpcs.sql` | Written as `0012_licence_admin_rpcs.sql` in the decision records to 2026-11-10 | Committed on this branch (`c5e573b`) |
 | 0017 | `0017_licence_admin_read_rpcs.sql` | Written as `0013_licence_admin_read_rpcs.sql` in the decision records to 2026-11-10 | Committed on this branch (`c5e573b`) |
-| 0018 | was reserved for Stage 7F; the number was later used by `0018_auto_print.sql` | `0018_auto_print.sql` | Applied on staging. Stage 7F is not built and would need a new number. See `MIGRATION_LEDGER_MAP.md` |
+| 0018 | reserved for Stage 7F | none | Reserved. Not created. Stage 7F is not built |
 
 ## Rules
 

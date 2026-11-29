@@ -31,3 +31,35 @@ window ends, so a flood does not keep extending its own block. A normal customer
 5. Old counters are removed. `purge_old_rate_limits()` (0010) deletes rows older than a day and is called by the `cleanup-files` function, which is **not yet scheduled on production**. Until it is (an engineering item that needs your go-ahead), counter rows accumulate slowly; they are small and cannot block anyone.
 
 Decisions for you: the five numbers above (accept or give yours), and whether to ship the per-address layer at all if S7 passes.
+
+## Local demonstration of the bypass and of the fix (no staging, no production)
+
+`supabase/proposals/demo_bypass_local.sql`, run on a scratch local database with the proposal applied; `request.headers` was
+set by hand to imitate what the gateway passes. **It shows what the code does with a given header. It does not show what the
+real gateway sends: only S7 on staging proves that.**
+
+| Case | Today's limiter (0010) | Proposed (0026) |
+|---|---|---|
+| Same real address, caller writes `1.1.1.1` then `2.2.2.2` on the left of `X-Forwarded-For` | **Two different keys**, so a caller starts a fresh allowance each time (this is the bypass the staging probe found) | **One key** (the right-most entry, added by the platform) |
+| Caller also spoofs `CF-Connecting-IP` and `X-Real-IP` | not the issue today (probe: only `X-Forwarded-For` and `CF-Connecting-IP` worked) | Ignored; same key |
+| 70 attempts from one real address, fake left entry changed every time | not limited | allowed 60, refused 10 |
+| 250 attempts from 250 different real addresses against one shop | not limited | per-shop cap: allowed 200, refused 50 (no header trick can avoid it) |
+| No forwarding header at all | one shared key | one shared key `client:unknown` (S7 must show real traffic never lands here) |
+
+The bypass is closed only if the platform really appends the caller's address as the right-most entry and the caller cannot
+remove it. That is the single assumption S7 tests on staging.
+
+## Shared Wi-Fi: what a limit of 60 per address per hour does to real customers
+
+Everyone behind one router or carrier address shares one allowance. Local demonstration (one address, one attempt per customer):
+
+| Situation | Limit 60 | Limit 120 |
+|---|---|---|
+| 90 customers order through one shop's Wi-Fi in an hour | first 60 allowed, **30 refused** | all 90 allowed |
+| Ordinary use: a few orders an hour from one network | no effect | no effect |
+
+So 60 would hurt a busy shop whose customers order on the shop's own Wi-Fi (more than one order a minute for an hour), and a
+campus or office network would hit it sooner. The per-shop cap of 200 is the guard that cannot be bypassed, so the per-address
+layer adds little extra protection against a flood aimed at one shop and mainly slows a source hitting many shops. Options for
+you, none chosen: (a) 60 as proposed; (b) 120 or higher; (c) drop the per-address layer and keep only the per-shop layer.
+**The numbers are not accepted until you review this.**
