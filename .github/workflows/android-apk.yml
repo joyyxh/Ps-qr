@@ -240,6 +240,31 @@ jobs:
           if [ "$MODE" = "debug" ]; then TASK=assembleDebug; else TASK=assembleRelease; fi
           ./gradlew "$TASK" --no-daemon
 
+      - name: Build the signed Play bundle (AAB) with checksums (release and test-signed modes)
+        if: steps.mode.outputs.mode != 'debug'
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          ./gradlew bundleRelease --no-daemon
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          test -s "$AAB"
+          # an AAB is signed with jarsigner; the debug key must never be on a release bundle
+          keytool -printcert -jarfile "$AAB" | tee "$RUNNER_TEMP/aab-signer.txt"
+          if grep -q 'CN=Android Debug' "$RUNNER_TEMP/aab-signer.txt"; then echo 'The AAB is signed with the debug key.' >&2; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/aab"
+          cp "$AAB" "$RUNNER_TEMP/aab/QRquick-${QRQUICK_VERSION_NAME}-${GITHUB_SHA::7}.aab"
+          (cd "$RUNNER_TEMP/aab" && sha256sum *.aab > SHA256SUMS-android-aab.txt && cat SHA256SUMS-android-aab.txt)
+          echo "AAB_DIR=$RUNNER_TEMP/aab" >> "$GITHUB_ENV"
+
+      - name: Upload the Play bundle and its checksum
+        if: steps.mode.outputs.mode != 'debug'
+        uses: actions/upload-artifact@v4
+        with:
+          name: qrquick-${{ steps.mode.outputs.mode }}-aab-${{ github.sha }}
+          path: ${{ env.AAB_DIR }}
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Inspect APK package, signature, alignment, bundled config and owner screen
         working-directory: .
         env:
