@@ -23,6 +23,11 @@ on:
         required: false
         type: boolean
         default: false
+      include_nsis:
+        description: 'RELEASE only: also ship the NSIS installer. The signed MSI is the primary release file; NSIS is optional and only after its install, upgrade and uninstall gate has passed (docs/WINDOWS_INSTALLER.md)'
+        required: false
+        type: boolean
+        default: false
       test_signing:
         description: 'TEST ONLY: sign the Windows app with a throwaway self-signed certificate made in this run'
         required: false
@@ -340,12 +345,17 @@ jobs:
       - name: Collect the package, the checksums and the build information
         env:
           PLATFORM: ${{ matrix.platform }}
+          INCLUDE_NSIS: ${{ inputs.include_nsis }}
         run: |
           set -euo pipefail
           mkdir -p release
           if [ "$PLATFORM" = 'windows-x64' ]; then
-            cp dist/QRquick-*-win-x64-setup.exe release/
             cp dist/QRquick-*-win-x64.msi release/
+            # The MSI is the primary Windows file. The NSIS installer is shipped in test builds (so it can be compared)
+            # and in a release only when include_nsis is set.
+            if [ "$SIGNING_MODE" != 'release-cert' ] || [ "$INCLUDE_NSIS" = 'true' ]; then
+              cp dist/QRquick-*-win-x64-setup.exe release/
+            fi
             case "$SIGNING_MODE" in
               release-cert) SIGN_LINE='Code signing: Windows Authenticode, QRquick certificate (checked in this run)' ;;
               test-cert) SIGN_LINE='Code signing: TEST ONLY, self-signed certificate that Windows does not trust. Not for distribution.' ;;

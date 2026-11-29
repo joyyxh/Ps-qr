@@ -1,0 +1,28 @@
+name: Desktop lockfile (one-off generator)
+
+# desktop/ has no package-lock.json, so every build resolves transitive packages afresh and is not reproducible.
+# This workflow resolves the two pinned packages once and uploads the lockfile for review and commit. It changes nothing.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [stage7-implementation-2026-11-13]
+    paths:
+      - '.github/workflows/desktop-lockfile.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cd desktop && npm install --package-lock-only --no-audit --no-fund && grep -c '"resolved"' package-lock.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-package-lock
+          path: desktop/package-lock.json
