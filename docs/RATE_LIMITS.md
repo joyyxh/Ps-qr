@@ -1,5 +1,11 @@
 # Proposed layered limits: purpose, impact, and what stays unapplied
 
+> **STATUS 2026-11-30: NOT APPROVED, NOT APPLIED, NOT DEPLOYED.** Every number in this document (per-shop 200 per hour, per-address 60 per hour,
+> quote 120 per address per minute and 600 per shop per minute) is an **unapproved proposal**. The per-address limit in
+> particular waits for the three open verifications at the end of this document. Existing limits (for example `track_order` 30
+> per minute) are already in the database and are not part of this proposal.
+
+
 **Nothing here is applied, and nothing will be until staging step S7 proves the per-address layer cannot be bypassed through
 a client-controlled header or identifier.** If it cannot be proven, that layer is dropped and only the per-shop layer ships.
 Source: `supabase/proposals/0026_order_flood_protection_PROPOSAL.sql`. All numbers are proposals for you to change.
@@ -63,3 +69,9 @@ campus or office network would hit it sooner. The per-shop cap of 200 is the gua
 layer adds little extra protection against a flood aimed at one shop and mainly slows a source hitting many shops. Options for
 you, none chosen: (a) 60 as proposed; (b) 120 or higher; (c) drop the per-address layer and keep only the per-shop layer.
 **The numbers are not accepted until you review this.**
+
+## Open verifications before the per-address limit can be considered (added 2026-11-30)
+
+1. **Shared Wi-Fi.** One address can be a whole shop or campus. The local arithmetic (limit 60: 30 of 90 customers refused; limit 120: none) is a model, not a measurement. It needs real order-per-address numbers from the shops before any figure is chosen.
+2. **Trusted gateway behaviour.** The proposal keys on the right-most `X-Forwarded-For` entry, which is only right if the platform gateway appends the real client address last. That can only be proven by the S7 probe on staging (unapproved). The workflow `rate-limit-identity-probe.yml` shows the shape, not the live gateway.
+3. **A second place that trusts the header.** `supabase/functions/print-agent/index.ts` `clientIp()` takes the **first** `X-Forwarded-For` entry, which a caller can set. Its per-address limits (pairing 10 per 10 minutes, all actions 600 per minute) are therefore bypassable by spoofing today; the per-token limit (240 per minute) is not. Fixing it belongs to the same verification and is not done here.

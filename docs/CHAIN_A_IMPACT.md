@@ -43,3 +43,24 @@ uses any Chain A object.
 
 Whichever you choose, the staging steps S1 to S7 and the production package do not change: none touches or needs 0011 to 0014.
 Dropping is recorded by adding this file; no historical document is edited and no migration number is reused or renumbered.
+
+## 5. Retirement status (final, 2026-11-30)
+
+**0014 and the email-registration flow are retired permanently.** The historical files stay untouched (the four recovered
+migrations on the audit branch, `STAGE7_CHAIN_A_RECOVERY.md`, `STAGE7_MIGRATION_MAP.md`); this section is the record of replacement.
+Nothing from Chain A is reconstructed or applied.
+
+Evidence that nothing existing depends on 0014 (read-only, local plus two SELECTs on the connected projects):
+
+| Check | Result |
+|---|---|
+| `create_shop` definition on staging and on production | **identical** (md5 `9f03921c920222fde34d5be387a620b5`), no email-confirmation rule in either |
+| Chain A objects on staging and production (`order_is_printable`, `shop_paper_capability`, `shop_paper_sizes`, `shop_extra_charges`, `order_charges`) | none on either |
+| Callers of `create_shop` in the code | one: `web/src/owner-api.js createShop` (called from `web/src/owner.js` ~1039, "add a shop"), plus its unit and browser tests. It sends only slug, name, phone and address, and works with the current function |
+| What 0014 would do if applied | refuse `create_shop` for an owner without a confirmed email. Owners now come from `owner-auth` with a username and no email, so applying 0014 would **block shop creation for every new username owner** |
+| Edge functions | `owner-auth` creates accounts and never calls `create_shop`; the other functions do not reference it |
+| Existing data | 3 shop-owning accounts, 4 shops, 7 orders, 6 shop-less accounts: none was created through or needs Chain A |
+
+Replacement mapping: registration is the `owner-auth` function and the 0021/0022 database guard (username and password, recovery
+codes); legacy owners use the verified claim (`CLAIM_RUNBOOK.md`). The three non-registration Chain A features are **not**
+replaced by that and are tracked separately: `PLAN_0012_...`, `PLAN_0013_...`, `PLAN_0011_...` and `IMPLEMENTATION_ORDER_AND_DECISIONS.md`.

@@ -116,6 +116,36 @@ for index in "${!PROPOSAL_SUITES[@]}"; do
   "${PSQL[@]}" -d postgres -c "drop database if exists \"$db\""
 done
 
+# Third pass: the print eligibility PROPOSAL (0027). The existing print, UPI, order, feature and statistics suites must
+# still pass with it applied, then the print-safety race tests (real second sessions, synthetic data) must all pass.
+PROPOSAL27="$ROOT/supabase/proposals/0027_print_eligibility_PROPOSAL.sql"
+P27_SUITES=(stage8_print stage9_upi stage5_orders stage6_features stage7_stats)
+P27_MINIMUM=(48 12 23 42 54)
+for index in "${!P27_SUITES[@]}"; do
+  suite="${P27_SUITES[$index]}"
+  db="base_run_p27_$suite"
+  echo "== $suite (with the 0027 proposal applied)"
+  "${PSQL[@]}" -d postgres -c "drop database if exists \"$db\"" -c "create database \"$db\" template \"$TEMPLATE\""
+  "${PSQL[@]}" -d "$db" -f "$PROPOSAL27" >/dev/null
+  set +e
+  psql -X -q --csv -v ON_ERROR_STOP=1 -d "$db" -f "$ROOT/supabase/tests/${suite}_tests.sql" \
+    > "$OUT/p27_$suite.csv" 2> "$OUT/p27_$suite.err"
+  rc=$?
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    echo "$suite: psql exit $rc, the suite aborted"
+    cat "$OUT/p27_$suite.err"
+    overall=1
+  elif ! python3 "$HERE/check_results.py" "$OUT/p27_$suite.csv" "$suite" "${P27_MINIMUM[$index]}"; then
+    overall=1
+  fi
+  "${PSQL[@]}" -d postgres -c "drop database if exists \"$db\""
+done
+echo "== print-safety race tests with the 0027 proposal applied"
+if ! "$HERE/../print_safety/run_print_safety.sh" "$HOST_ARG" "$PORT_ARG" "$TEMPLATE" proposal; then
+  overall=1
+fi
+
 if [ "$overall" -eq 0 ]; then
   echo "== base SQL suites: all ten passed, and the proposal suites passed"
 else
