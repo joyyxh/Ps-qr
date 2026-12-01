@@ -49,6 +49,7 @@ Stage 7F print refusal feature, which is not built.
 | (no file) | 20261122133556 | owner_guard_revoke_execute (effect now inside 0021) |
 | 0022_owner_guard_at_commit | 20261124070712 | owner_guard_at_commit |
 | 0023, 0024, 0025 | none | not applied (S2 to S4) |
+| 0027_print_eligibility | none | **not applied, not in any approval.** Written 2026-12-01 on top of 0025 (see below) |
 
 ## Production (`qvnwqrevgyootaaunrto`): 11 entries
 
@@ -66,6 +67,17 @@ Stage 7F print refusal feature, which is not built.
 | 0008_payment_intents | 20261019202159 | qrquick_payment_intents |
 | 0009_cash_policy_and_payment_hardening | 20261019213050 | cash_policy_and_payment_hardening |
 | 0010 to 0025 | none | not applied |
+| 0027_print_eligibility | none | not applied, not in any approval |
 
 Production's schema equals 0001 to 0009 exactly (read-only roll-up, same method). After production reaches 0025 it must equal
 the staging-path result above.
+
+## 0027 (print eligibility), separate from S1 to S7
+
+`supabase/migrations/0027_print_eligibility.sql` is on the branch and applied nowhere. It is **not** one of the approval steps S1 to S7
+and the approved hash lists are unchanged: its hashes are in `supabase/deploy/approval/MIGRATIONS_0027_NOT_APPROVED.sha256` and
+`ROLLBACKS_0027_NOT_APPROVED.sha256`, and its expected roll-ups are the last block of `EXPECTED_ROLLUPS.txt`
+(constraints, functions, triggers change; columns, indexes, policies and RLS do not). It applies on top of the S4 final state for both the
+staging and the production path. The number 0026 stays reserved for the unapproved rate-limit proposal. When approved it becomes a new
+ledger entry named `print_eligibility`; no existing entry changes. Rehearsed in `rehearse_chain.sh` step 7 (apply, rollback to the exact previous
+fingerprint, re-apply).

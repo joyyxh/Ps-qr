@@ -69,9 +69,18 @@ function bearerToken(req: Request): string | null {
   return /^[A-Za-z0-9_-]{32,128}$/.test(token) ? token : null;
 }
 
-function clientIp(req: Request): string {
-  const forwarded = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
-  return forwarded || req.headers.get("cf-connecting-ip") || "unknown";
+// Rate-limit layers, as [counter key, limit, window in seconds]. There is deliberately NO per-address layer here.
+//
+// The caller's address cannot be proven from inside this function: X-Forwarded-For and CF-Connecting-IP can be written by
+// the caller, and whether the platform gateway appends the real address (and where) has not been verified on the
+// deployed project. The previous code keyed a limit on the first X-Forwarded-For entry, which a caller could rotate to
+// get a fresh allowance on every request. So request headers are not read for identity at all, and nothing below depends
+// on them. Only the agent's own token (a secret the caller must hold) and a single shared pairing counter are used.
+// The numbers are the ones already in use; none is new or changed. If an address layer is ever wanted, it needs a
+// gateway-verified header proven on staging first (docs/RATE_LIMITS.md).
+function limitsFor(action: string, tokenHash: string | null): Array<[string, number, number]> {
+  if (action === "pair") return [["pair:all", 10, 600]];
+  return tokenHash ? [[`agent:${tokenHash}`, 240, 60]] : [];
 }
 
 // Maps the database's named errors to answers the agent can act on. Anything else is
@@ -151,9 +160,14 @@ function requireAttempt(value: unknown): number {
   return value as number;
 }
 
-async function pair(req: Request, body: Record<string, unknown>): Promise<Response> {
-  if (!(await allowed(`pair:${await sha256Hex(clientIp(req))}`, 10, 600))) {
-    throw new ApiError(429, "rate_limited", "Too many pairing attempts. Wait ten minutes and try again.");
+async function pair(body: Record<string, unknown>): Promise<Response> {
+  // One shared counter for all pairing attempts: a pairing code has 32^8 possibilities and expires, so ten guesses in ten
+  // minutes across everyone cannot find one. Trade-off: someone can use up the counter and delay a real pairing by up to
+  // ten minutes; nothing else is affected and no account or order is exposed.
+  for (const [key, limit, windowSeconds] of limitsFor("pair", null)) {
+    if (!(await allowed(key, limit, windowSeconds))) {
+      throw new ApiError(429, "rate_limited", "Too many pairing attempts. Wait ten minutes and try again.");
+    }
   }
   const code = typeof body.code === "string" ? body.code.trim() : "";
   const name = typeof body.name === "string" ? body.name.trim().slice(0, 60) : "";
@@ -255,20 +269,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   try {
-    // A per-address limit covers every action, so random tokens cannot flood the database.
-    if (!(await allowed(`agent-ip:${await sha256Hex(clientIp(req))}`, 600, 60))) {
-      throw new ApiError(429, "rate_limited", "Too many requests. Wait a minute and try again.");
-    }
-
-    if (action === "pair") return await pair(req, body);
+    if (action === "pair") return await pair(body);
 
     const token = bearerToken(req);
     if (!token) {
       throw new ApiError(401, "agent_unauthorized", "This computer needs to be paired first.");
     }
     const tokenHash = await sha256Hex(token);
-    if (!(await allowed(`agent:${tokenHash}`, 240, 60))) {
-      throw new ApiError(429, "rate_limited", "Too many requests from this computer. Wait a minute.");
+    for (const [key, limit, windowSeconds] of limitsFor(action, tokenHash)) {
+      if (!(await allowed(key, limit, windowSeconds))) {
+        throw new ApiError(429, "rate_limited", "Too many requests from this computer. Wait a minute.");
+      }
     }
 
     switch (action) {

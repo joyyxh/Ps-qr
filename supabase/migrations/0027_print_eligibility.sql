@@ -1,29 +1,33 @@
 -- =========================================================
--- 0027 PROPOSAL (NOT a migration, NOT applied anywhere): print eligibility, enforced in the database.
+-- 0027: print eligibility, enforced in the database.   STATUS: written and tested locally; NOT applied to any database.
+-- Not part of staging steps S1 to S7 and not in any approval until you approve it separately.
 --
--- Written fresh from the requirement in the Chain A migration 0012 ("the print agent must not claim or
--- print an order that is refunded or otherwise ineligible"). It does not reuse or reconstruct the
--- historical Chain A files. It sits in supabase/proposals/ so no migration runner picks it up.
+-- Requirement: the print agent must not claim or print an order that is refunded or otherwise ineligible, and this
+-- is enforced here, not only in the interface. Written fresh; the historical Chain A 0012 was a requirements reference only.
 --
 -- Rule (the single definition, in order_is_printable): an order may be printed only while
 --     orders.status in ('approved', 'printing')  AND  orders.payment_status = 'paid'
 -- Anything else (refunded, unpaid, pending, cancelled, rejected, ready, completed) is not printable.
--- DECISION D2 (user): 'ready'/'completed' count as "not printable" here. See docs/PRINT_SAFETY_0012_PLAN.md.
+-- Implementation assumptions, NOT decisions you confirmed: D1 a job already printing when a refund is recorded is left
+-- alone and the owner is told (refund is not blocked); D2 ready/completed orders are not printable, so waiting jobs are
+-- cancelled; D3/D4 UPI-pending and unpaid behaviour unchanged; D5 cash timing unchanged.
 --
 -- What it does
 --   1. print_jobs gets a terminal status 'cancelled'.
 --   2. A trigger on orders cancels queued and claimed jobs the moment the order stops being printable.
---   3. agent_claim_next_job locks the ORDER first (FOR SHARE, SKIP LOCKED) and re-checks it, then the job.
---   4. agent_mark_printing does the same, so a job claimed before a refund cannot start printing after it.
---   5. retry_print_job and _queue_order_for_print use the same rule and the same lock order.
+--   3. agent_claim_next_job, agent_mark_printing and retry_print_job lock the ORDER first and re-check it, then the job.
+--   4. _queue_order_for_print refuses an unprintable order and takes the order row itself.
+--   5. recover_expired_print_jobs and revoke_print_agent never requeue a job of an unprintable order.
+--   6. set_order_payment reads the order FOR UPDATE (two simultaneous owner actions no longer decide from a stale row).
+-- Lock order everywhere: order row, then job row. The refund path (set_order_payment -> UPDATE orders -> trigger ->
+-- UPDATE print_jobs) takes them in that order, so no two paths can deadlock.
 --
--- Lock order everywhere: order row, then job row. The refund path (set_order_payment -> UPDATE orders ->
--- trigger -> UPDATE print_jobs) already takes them in that order, so no two paths can deadlock.
---
--- Residual risk that no database rule can remove: a job already in 'printing' when a refund commits has been
--- handed to the printer. The trigger leaves it alone (it may have printed) and the owner sees the refund
--- on a printing/sent job. Decision D1 in the plan.
--- Rollback: supabase/proposals/0027_print_eligibility_ROLLBACK.sql
+-- Residual risk no database rule can remove: a job already 'printing' when a refund commits has been handed to the
+-- printer. The trigger leaves it alone (it may have printed); the owner app shows a notice.
+-- Tests: supabase/tests/print_safety/run_print_safety.sh (43 checks, real second sessions).
+-- Rollback: supabase/deploy/full_chain/rollback_0027.sql (restores the exact previous schema fingerprint).
+-- Needs: 0001 to 0010 and 0018 (0025 for the pinned search paths). Independent of 0011, 0013, 0014 and of the
+-- unapproved rate-limit proposal 0026.
 -- =========================================================
 
 -- ---------- 1. status ----------
@@ -85,7 +89,9 @@ declare
   v_queued  integer := 0;
   v_skipped jsonb := '[]'::jsonb;
 begin
-  select * into v_order from public.orders where id = p_order_id;
+  -- Callers already hold the order row (approve_order_for_print: FOR UPDATE; the auto-print trigger: the row it
+  -- is firing on). Taking FOR SHARE here makes the function safe for any future caller as well.
+  select * into v_order from public.orders where id = p_order_id for share;
   if not found then
     raise exception 'order not found' using errcode = 'P0002';
   end if;
@@ -273,5 +279,204 @@ begin
   returning id into v_new_id;
 
   return jsonb_build_object('job_id', v_new_id, 'attempt', v_attempt);
+end;
+$$;
+
+-- ---------- 6. the two other places that put a claimed job back in the queue ----------
+-- Lease expiry and removing a computer both requeue a claimed job. The trigger already cancels claimed jobs when an
+-- order stops being printable, so these cannot normally meet an unprintable order; the check makes that explicit
+-- instead of relying on the trigger alone.
+create or replace function public.recover_expired_print_jobs(p_shop_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_total integer := 0;
+  v_rows  integer;
+begin
+  -- Expired claim on an order that is no longer printable: stop, do not requeue.
+  update public.print_jobs j
+     set status = 'cancelled', lease_until = null, error_code = 'order_not_printable',
+         error_message = 'The order was refunded, unpaid, cancelled or finished before this job was printed.',
+         finished_at = now(), updated_at = now()
+   where j.shop_id = p_shop_id and j.status = 'claimed' and j.lease_until <= now()
+     and not exists (select 1 from public.orders o
+                      where o.id = j.order_id and public.order_is_printable(o.status, o.payment_status));
+  get diagnostics v_rows = row_count;
+  v_total := v_total + v_rows;
+
+  -- Claimed but never started: nothing reached a printer, so the job goes back in the queue.
+  update public.print_jobs
+     set status = 'queued', agent_id = null, lease_until = null, updated_at = now()
+   where shop_id = p_shop_id and status = 'claimed' and lease_until <= now() and claim_count < 5;
+  get diagnostics v_rows = row_count;
+  v_total := v_total + v_rows;
+
+  -- Claimed again and again without starting: stop and say why.
+  update public.print_jobs
+     set status = 'failed', error_code = 'too_many_claims', lease_until = null,
+         error_message = 'The shop computer did not start this job after several tries.',
+         finished_at = now(), updated_at = now()
+   where shop_id = p_shop_id and status = 'claimed' and lease_until <= now() and claim_count >= 5;
+  get diagnostics v_rows = row_count;
+  v_total := v_total + v_rows;
+
+  -- Started printing, then went quiet: it may have printed, so the owner must check.
+  update public.print_jobs
+     set status = 'needs_check', lease_until = null,
+         error_code = 'lease_expired',
+         error_message = 'The shop computer stopped responding during printing. Check the printer before printing again.',
+         updated_at = now()
+   where shop_id = p_shop_id and status = 'printing' and lease_until <= now();
+  get diagnostics v_rows = row_count;
+  v_total := v_total + v_rows;
+
+  return v_total;
+end;
+$$;
+
+create or replace function public.revoke_print_agent(p_agent_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid;
+begin
+  select shop_id into v_shop from public.print_agents
+   where id = p_agent_id and revoked_at is null;
+  if not found then
+    raise exception 'computer not found' using errcode = 'P0002';
+  end if;
+  if auth.uid() is null or not public.is_shop_owner(v_shop) then
+    raise exception 'only the shop owner can remove a computer' using errcode = '42501';
+  end if;
+
+  update public.print_agents set revoked_at = now() where id = p_agent_id;
+  -- Jobs it had not started: back to the queue if the order is still printable, otherwise cancelled.
+  update public.print_jobs j
+     set status = 'cancelled', agent_id = null, lease_until = null, error_code = 'order_not_printable',
+         error_message = 'The order was refunded, unpaid, cancelled or finished before this job was printed.',
+         finished_at = now(), updated_at = now()
+   where j.agent_id = p_agent_id and j.status = 'claimed'
+     and not exists (select 1 from public.orders o
+                      where o.id = j.order_id and public.order_is_printable(o.status, o.payment_status));
+  update public.print_jobs
+     set status = 'queued', agent_id = null, lease_until = null, updated_at = now()
+   where agent_id = p_agent_id and status = 'claimed';
+  -- Jobs it may have started need a check.
+  update public.print_jobs
+     set status = 'needs_check', lease_until = null, updated_at = now(),
+         error_code = 'agent_removed',
+         error_message = 'The computer was removed while printing. Check the printer before printing again.'
+   where agent_id = p_agent_id and status = 'printing';
+
+  return jsonb_build_object('id', p_agent_id, 'revoked', true);
+end;
+$$;
+
+-- ---------- 7. payments: read the order under lock ----------
+-- set_order_payment read the order, decided, then updated it. Two owner actions at the same moment (for example a
+-- second device pressing Refund while the first presses Mark paid) both decided from the same stale row. It now takes the
+-- order row first (FOR UPDATE), so the second action waits, re-reads the committed state and is judged on that.
+-- Behaviour for a single action is unchanged; only the select gains FOR UPDATE.
+create or replace function public.set_order_payment(
+  p_order_id uuid,
+  p_action   text,
+  p_channel  text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_order       public.orders%rowtype;
+  v_status      text;
+  v_channel     text;
+  v_paid_at     timestamptz;
+  v_refunded_at timestamptz;
+  v_refund      integer;
+  v_row         public.orders%rowtype;
+begin
+  select * into v_order from public.orders where id = p_order_id for update;
+  if not found then
+    raise exception 'order not found' using errcode = 'P0002';
+  end if;
+  if not public.is_shop_owner(v_order.shop_id) then
+    raise exception 'you do not have permission to change this order' using errcode = '42501';
+  end if;
+
+  v_status      := v_order.payment_status;
+  v_channel     := v_order.payment_channel;
+  v_paid_at     := v_order.paid_at;
+  v_refunded_at := v_order.refunded_at;
+  v_refund      := v_order.refund_paise;
+
+  if p_action = 'set_pending' then
+    if v_status <> 'unpaid' then
+      raise exception 'only an unpaid order can be marked as payment pending' using errcode = '22023';
+    end if;
+    if p_channel is distinct from 'online' then
+      raise exception 'a pending payment has to be online' using errcode = '22023';
+    end if;
+    if v_order.status in ('cancelled', 'rejected') then
+      raise exception 'a cancelled or rejected order cannot take a payment' using errcode = '22023';
+    end if;
+    v_status  := 'pending';
+    v_channel := 'online';
+
+  elsif p_action = 'set_paid' then
+    if v_status not in ('unpaid', 'pending') then
+      raise exception 'this order is already paid or refunded' using errcode = '22023';
+    end if;
+    if p_channel is null or p_channel not in ('cash', 'online') then
+      raise exception 'choose cash or online' using errcode = '22023';
+    end if;
+    if v_order.status in ('cancelled', 'rejected') then
+      raise exception 'a cancelled or rejected order cannot take a payment' using errcode = '22023';
+    end if;
+    v_status  := 'paid';
+    v_channel := p_channel;
+    v_paid_at := now();
+
+  elsif p_action = 'set_unpaid' then
+    if v_status <> 'pending' then
+      raise exception 'only a pending payment can be cleared' using errcode = '22023';
+    end if;
+    v_status  := 'unpaid';
+    v_channel := null;
+
+  elsif p_action = 'refund' then
+    if v_status <> 'paid' then
+      raise exception 'only a paid order can be refunded' using errcode = '22023';
+    end if;
+    v_status      := 'refunded';
+    v_refunded_at := now();
+    v_refund      := v_order.total_paise;
+
+  else
+    raise exception 'unknown payment action' using errcode = '22023';
+  end if;
+
+  update public.orders
+     set payment_status  = v_status,
+         payment_channel = v_channel,
+         paid_at         = v_paid_at,
+         refunded_at     = v_refunded_at,
+         refund_paise    = v_refund
+   where id = p_order_id
+  returning * into v_row;
+
+  return jsonb_build_object(
+    'id',              v_row.id,
+    'payment_status',  v_row.payment_status,
+    'payment_channel', v_row.payment_channel,
+    'paid_at',         v_row.paid_at,
+    'refund_paise',    v_row.refund_paise
+  );
 end;
 $$;

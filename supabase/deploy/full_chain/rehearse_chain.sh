@@ -31,8 +31,9 @@ snap() { q "$1" -At -f "$CU/digests.sql" > "$OUT/$2.digests"; q "$1" -At -c "sel
 struct(){ q "$1" -At -f "$CU/fingerprint.sql" > "$OUT/$2.fingerprint"; q "$1" -At -f "$CU/functions.sql" > "$OUT/$2.functions"; }
 same() { for k in digests users; do cmp -s "$OUT/$1.$k" "$OUT/$2.$k" || { diff "$OUT/$1.$k" "$OUT/$2.$k" | head; fail "$k differ: $1 vs $2"; }; done; }
 CHAIN="0010_print_agents 0015_licence_foundation 0016_licence_admin_rpcs 0017_licence_admin_read_rpcs 0018_auto_print 0019_advisor_fixes 0020_upi_order_and_print_hardening 0021_owner_username_auth 0022_owner_guard_at_commit 0023_owner_write_policies_and_indexes 0024_owner_legacy_claim 0025_security_hardening"
-# the chain must be exactly the migrations on the branch after 0009 (no Chain A files, nothing forgotten)
-[ "$(ls "$MIG" | sed 's/\.sql$//' | awk '$0 > "0009_zzz"' | xargs)" = "$CHAIN" ] || fail "migration list on disk differs from the rehearsal chain"
+# the chain must be exactly the migrations on the branch after 0009 (no Chain A files, nothing forgotten).
+# 0027 (print eligibility) is not part of S1 to S7; it is rehearsed separately in step 7.
+[ "$(ls "$MIG" | sed 's/\.sql$//' | awk '$0 > "0009_zzz" && $0 !~ /^0027_/' | xargs)" = "$CHAIN" ] || fail "migration list on disk differs from the rehearsal chain"
 check_rows() { awk -F'|' -v want="$2" 'NF>=3{ if($2=="t")o++; else b++; print "   " $0 > "/dev/stderr" } END{ if (o!=want||b>0){print "checks ok=" o+0 " bad=" b+0 > "/dev/stderr"; exit 1} }' "$1"; }
 
 say "1. baseline (production shape on 0001-0009) and backup"
@@ -126,6 +127,24 @@ echo "   restored copy equals the baseline (rows, users, structure)"
 for m in $CHAIN; do q "$RESTORED" -1 -f "$MIG/$m.sql" >/dev/null || fail "$m failed on the restored copy"; done
 snap "$RESTORED" restored_chain; same baseline restored_chain
 echo "   the chain applies again to the restored copy with data unchanged"
+
+say "7. 0027 (print eligibility), NOT part of S1 to S7: apply after 0025, roll back, re-apply"
+SYNTH=a0000000-0000-0000-0000-0000000000ff
+struct "$DB" s_pre0027
+snap "$DB" pre0027
+q "$DB" -1 -f "$MIG/0027_print_eligibility.sql" >/dev/null 2>"$OUT/0027.err" || { cat "$OUT/0027.err"; fail "0027 failed"; }
+snap "$DB" after_0027; same pre0027 after_0027
+echo "   0027 applied in one transaction; rows and users identical to before"
+struct "$DB" s_0027; q "$DB" -At -f "$ROOT/supabase/deploy/approval/schema_fingerprint_rollup.sql" > "$OUT/rollup_0027.txt"
+q "$DB" -1 -f "$HERE/rollback_0027.sql" >/dev/null 2>"$OUT/rollback_0027.err" || { cat "$OUT/rollback_0027.err"; fail "rollback_0027 failed"; }
+struct "$DB" s_rb0027
+for k in fingerprint functions; do diff <(norm "$OUT/s_pre0027.$k") <(norm "$OUT/s_rb0027.$k") >/dev/null || { diff <(norm "$OUT/s_pre0027.$k") <(norm "$OUT/s_rb0027.$k") | head -12; fail "$k after rollback_0027 differs from before 0027"; }; done
+snap "$DB" after_rb0027; same pre0027 after_rb0027
+echo "   after rollback_0027.sql the schema fingerprint and every function definition equal the state before 0027, data unchanged"
+q "$DB" -1 -f "$MIG/0027_print_eligibility.sql" >/dev/null || fail "0027 did not re-apply after its rollback"
+struct "$DB" s_0027b
+for k in fingerprint functions; do diff <(norm "$OUT/s_0027.$k") <(norm "$OUT/s_0027b.$k") >/dev/null || fail "re-applying 0027 differs from the first application ($k)"; done
+echo "   re-applying 0027 after its rollback gives the same state as the first application"
 
 admin "drop database $RESTORED"
 echo "== full-chain rehearsal PASSED (output: $OUT)"

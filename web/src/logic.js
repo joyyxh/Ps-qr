@@ -298,6 +298,7 @@ const JOB_STATUS_LABELS = {
   sent: 'Sent to the printer',
   failed: 'Not printed',
   needs_check: 'Check the printer',
+  cancelled: 'Not printed: order refunded or stopped',
 };
 
 export function printJobLabel(status) {
@@ -325,6 +326,9 @@ export function printFailureText(job) {
   if (!job) return '';
   if (job.status === 'needs_check') {
     return 'The printer may already have printed this. Check it before printing again.';
+  }
+  if (job.status === 'cancelled') {
+    return 'The order was refunded or stopped before this was sent to the printer. Nothing was printed.';
   }
   if (job.status !== 'failed') return '';
   return job.error_message || FAILURE_TEXT[job.error_code] || 'The order did not print.';
@@ -365,6 +369,18 @@ export function retryOptions(job) {
     };
   }
   return null;
+}
+
+// A refund cannot recall paper. When an order was refunded after a job had already reached the printer, say so.
+// Jobs in these states were handed to the printer (or may have been); waiting jobs are cancelled by the database
+// (migration 0027) and are not mentioned here.
+const HANDED_TO_PRINTER = new Set(['printing', 'sent', 'needs_check']);
+
+export function refundedAfterPrintingNotice(order, jobs) {
+  if (!order || order.payment_status !== 'refunded') return '';
+  const reached = (jobs ?? []).some((job) => job.order_id === order.id && HANDED_TO_PRINTER.has(job.status));
+  if (!reached) return '';
+  return 'This order was refunded after printing had started. The printer may already have printed it, and a refund cannot stop that. Check the printer before you collect or hand over anything.';
 }
 
 export function printAgentFunctionUrl(supabaseUrl) {

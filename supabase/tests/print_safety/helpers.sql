@@ -103,3 +103,58 @@ end $$;
 
 create or replace function pt.job_status(p_job uuid) returns text language sql stable as
 $$ select status from public.print_jobs where id = p_job $$;
+
+create or replace function pt.refund_msg(p_order uuid) returns text language plpgsql as $$
+begin
+  perform pt.refund(p_order);
+  return 'ok';
+exception when others then
+  execute 'reset role';
+  return sqlerrm;
+end $$;
+
+create or replace function pt.set_auto(p_on boolean) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', pt.owner(), 'role', 'authenticated')::text, true);
+  execute 'set role authenticated';
+  perform public.set_auto_print('bbbbbbbb-0000-0000-0000-000000000001', p_on);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+end $$;
+
+create or replace function pt.finish(p_job uuid, p_outcome text, p_attempt integer default 1) returns text language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('role', 'service_role')::text, true);
+  execute 'set role service_role';
+  perform public.agent_finish_job(pt.token(), p_job, p_attempt, p_outcome);
+  execute 'reset role';
+  return 'ok';
+exception when others then
+  execute 'reset role';
+  return sqlerrm;
+end $$;
+
+create or replace function pt.revoke_agent() returns void language plpgsql as $$
+declare v uuid;
+begin
+  select id into v from public.print_agents where token_hash = pt.token();
+  perform set_config('request.jwt.claims', json_build_object('sub', pt.owner(), 'role', 'authenticated')::text, true);
+  execute 'set role authenticated';
+  perform public.revoke_print_agent(v);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+  update public.print_agents set revoked_at = null where id = v;
+end $$;
+
+-- As the service role (the edge functions' role), set an order's status directly.
+create or replace function pt.service_set_status(p_order uuid, p_status text) returns text language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('role', 'service_role')::text, true);
+  execute 'set role service_role';
+  update public.orders set status = p_status where id = p_order;
+  execute 'reset role';
+  return 'ok';
+exception when others then
+  execute 'reset role';
+  return sqlerrm;
+end $$;

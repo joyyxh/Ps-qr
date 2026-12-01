@@ -48,6 +48,7 @@ import {
   autoPrintSummary,
   printingNotice,
   printJobLabel,
+  refundedAfterPrintingNotice,
   retryOptions,
 } from './logic.js';
 import { createStatsPages } from './owner-stats.js';
@@ -1501,8 +1502,15 @@ export function createOwnerPages({ app, auth, ownerApi, config = window.PRINTNES
         <ul class="plain">${items}</ul>
         ${order.customer_note ? `<p class="note"><strong>Customer note:</strong> ${escapeHtml(order.customer_note)}</p>` : ''}
         ${paymentSection(order)}
+        ${printedBeforeRefundHtml(order)}
         ${sendButton || buttons ? `<div class="actions">${sendButton}${buttons}</div>` : ''}
       </li>`;
+  }
+
+  // A refund cannot recall paper: say so when a job had already reached the printer.
+  function printedBeforeRefundHtml(order) {
+    const notice = refundedAfterPrintingNotice(order, orderView.printing?.jobs ?? []);
+    return notice ? `<p class="note" role="status" data-refund-print-notice><strong>Check the printer.</strong> ${escapeHtml(notice)}</p>` : '';
   }
 
   // Payment line, payment buttons and (for cancelled or rejected orders) the reason.

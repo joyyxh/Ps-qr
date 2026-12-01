@@ -1,18 +1,18 @@
 == mode: current ==
 -- sequential cases
-FAIL  T1 refund between job creation and claim: agent gets no job   expected [] got [{"job_id": "3b86c661-e905-4b7e-a4cd-92ec2fa3a76d", "attempt": 1, "printer": "SYNTHETIC-PRINTER", "settings": {"pages": 2, "paper": "A4", "colour": false, "copies": 1, "duplex": false, "file_name": "t1.pdf"}, "file_name": "t1.pdf", "mime_type": "application/pdf", "size_bytes": 1024, "lease_until": "2026-11-30T02:32:44.067493+00:00", "storage_path": "bbbbbbbb-0000-0000-0000-000000000001/32934d78-e337-49e4-87b8-ccf734fb468d.pdf"}]
+FAIL  T1 refund between job creation and claim: agent gets no job   expected [] got [{"job_id": "a0f85e1f-efd9-4ea7-87fc-16a1efc07726", "attempt": 1, "printer": "SYNTHETIC-PRINTER", "settings": {"pages": 2, "paper": "A4", "colour": false, "copies": 1, "duplex": false, "file_name": "t1.pdf"}, "file_name": "t1.pdf", "mime_type": "application/pdf", "size_bytes": 1024, "lease_until": "2026-12-01T08:18:56.164639+00:00", "storage_path": "bbbbbbbb-0000-0000-0000-000000000001/db782bc2-6334-417b-9362-44bb4f3dfa05.pdf"}]
 FAIL  T1 job is cancelled, never claimed   expected [cancelled] got [claimed]
 FAIL  T2 refund between claim and mark_printing: mark_printing says lease_lost   expected [lease_lost] got [ok]
 FAIL  T2 job is cancelled   expected [cancelled] got [printing]
 PASS  T3 job already printing when refunded stays printing (cannot be recalled; owner decision D1)
 PASS  T3 order is refunded
 FAIL  T4 owner marks order ready while the job still waits: job cancelled, not printed later   expected [cancelled] got [queued]
-FAIL  T4 agent gets nothing   expected [] got [{"job_id": "28f89f53-4c92-4a54-8cb7-5fafa3e35883", "attempt": 1, "printer": "SYNTHETIC-PRINTER", "settings": {"pages": 2, "paper": "A4", "colour": false, "copies": 1, "duplex": false, "file_name": "t4.pdf"}, "file_name": "t4.pdf", "mime_type": "application/pdf", "size_bytes": 1024, "lease_until": "2026-11-30T02:32:44.517427+00:00", "storage_path": "bbbbbbbb-0000-0000-0000-000000000001/38e34ff9-0d8f-4e98-9aa1-a0d8c014f91d.pdf"}]
+FAIL  T4 agent gets nothing   expected [] got [{"job_id": "2b02aa95-4b18-45c9-b021-38dec3b98a97", "attempt": 1, "printer": "SYNTHETIC-PRINTER", "settings": {"pages": 2, "paper": "A4", "colour": false, "copies": 1, "duplex": false, "file_name": "t4.pdf"}, "file_name": "t4.pdf", "mime_type": "application/pdf", "size_bytes": 1024, "lease_until": "2026-12-01T08:18:56.698456+00:00", "storage_path": "bbbbbbbb-0000-0000-0000-000000000001/e7dfb719-d4de-4d39-bebc-3501345f4575.pdf"}]
 PASS  T5 retry on a refunded order is refused
 -- concurrent cases (real second sessions)
 PASS  T6 two simultaneous claims: exactly one agent gets the job
 PASS  T6 no errors or deadlocks
-FAIL  T7 claim during an uncommitted refund returns no job   expected [none] got [0d222d22-6d55-4ea9-9297-c56d39325891]
+FAIL  T7 claim during an uncommitted refund returns no job   expected [none] got [9cd7922b-8b94-4e04-84ee-1bd630205fbd]
 FAIL  T7 job ends cancelled   expected [cancelled] got [claimed]
 FAIL  T8 afterwards mark_printing is refused   expected [lease_lost] got [ok]
 FAIL  T8 job ends cancelled   expected [cancelled] got [printing]
@@ -21,9 +21,19 @@ FAIL  T10 mark_printing during an uncommitted refund is refused after the refund
 FAIL  T10 job ends cancelled   expected [cancelled] got [printing]
 FAIL  T11 retry during an uncommitted refund is refused   expected [the order must be printing and paid] got [ok]
 FAIL  T11 no new job was created   expected [1] got [2]
-FAIL  T12 a refund on one order does not block another shop order   expected [66c9027b-bb81-4de3-b93b-31ed70a25df4] got [12c0e547-5375-4a9e-b83d-e3800a39795a]
+FAIL  T12 a refund on one order does not block another shop order   expected [9a724760-b03b-4846-924b-f2e61a304715] got [4fefb0cd-f924-4280-8a17-38d949610426]
+-- requeue paths, automatic printing, payment races, roles, agent outcomes
+PASS  T13 expired claim on a printable order is requeued and claimed again
+PASS  T15 auto print queued a job without Send to printer
+FAIL  T15 refund after auto print: waiting job cancelled   expected [cancelled] got [queued]
+FAIL  T16 a second simultaneous refund is refused (only a paid order can be refunded)   expected [only a paid order can be refunded] got [ok]
+PASS  T16 refund recorded once
+PASS  T17 the service role changing the order directly also cancels the waiting job
+PASS  T17 job cancelled
+PASS  T17 owners and anon cannot call the agent claim function
+PASS  T19 refunded order with a job already printing is detectable
 
-RESULT mode=current pass=6 fail=15
+RESULT mode=current pass=13 fail=17
 failed: T1 refund between job creation and claim: agent gets no job
 failed: T1 job is cancelled, never claimed
 failed: T2 refund between claim and mark_printing: mark_printing says lease_lost
@@ -39,3 +49,5 @@ failed: T10 job ends cancelled
 failed: T11 retry during an uncommitted refund is refused
 failed: T11 no new job was created
 failed: T12 a refund on one order does not block another shop order
+failed: T15 refund after auto print: waiting job cancelled
+failed: T16 a second simultaneous refund is refused (only a paid order can be refunded)

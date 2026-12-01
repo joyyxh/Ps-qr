@@ -1,4 +1,4 @@
--- Rollback for the 0027 print-eligibility PROPOSAL. Scratch/local use only until a migration is approved.
+-- Rollback for migration 0027 (print eligibility). Not applied anywhere. Run in one transaction (this file has its own).
 -- Restores the 0010 + 0018 behaviour: the four function bodies below are copied verbatim from those files.
 -- Jobs the new trigger cancelled are converted to 'failed' first (the old check rejects 'cancelled');
 -- error_code 'order_not_printable' is kept so the owner can still see why.
@@ -190,11 +190,185 @@ begin
 end;
 $$;
 
+create or replace function public.recover_expired_print_jobs(p_shop_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_total integer := 0;
+  v_rows  integer;
+begin
+  -- Claimed but never started: nothing reached a printer, so the job goes back in the queue.
+  update public.print_jobs
+     set status = 'queued', agent_id = null, lease_until = null, updated_at = now()
+   where shop_id = p_shop_id and status = 'claimed' and lease_until <= now() and claim_count < 5;
+  get diagnostics v_rows = row_count;
+  v_total := v_total + v_rows;
+
+  -- Claimed again and again without starting: stop and say why.
+  update public.print_jobs
+     set status = 'failed', error_code = 'too_many_claims', lease_until = null,
+         error_message = 'The shop computer did not start this job after several tries.',
+         finished_at = now(), updated_at = now()
+   where shop_id = p_shop_id and status = 'claimed' and lease_until <= now() and claim_count >= 5;
+  get diagnostics v_rows = row_count;
+  v_total := v_total + v_rows;
+
+  -- Started printing, then went quiet: it may have printed, so the owner must check.
+  update public.print_jobs
+     set status = 'needs_check', lease_until = null,
+         error_code = 'lease_expired',
+         error_message = 'The shop computer stopped responding during printing. Check the printer before printing again.',
+         updated_at = now()
+   where shop_id = p_shop_id and status = 'printing' and lease_until <= now();
+  get diagnostics v_rows = row_count;
+  v_total := v_total + v_rows;
+
+  return v_total;
+end;
+$$;
+
+create or replace function public.revoke_print_agent(p_agent_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_shop uuid;
+begin
+  select shop_id into v_shop from public.print_agents
+   where id = p_agent_id and revoked_at is null;
+  if not found then
+    raise exception 'computer not found' using errcode = 'P0002';
+  end if;
+  if auth.uid() is null or not public.is_shop_owner(v_shop) then
+    raise exception 'only the shop owner can remove a computer' using errcode = '42501';
+  end if;
+
+  update public.print_agents set revoked_at = now() where id = p_agent_id;
+  -- Jobs it had not started go back to the queue. Jobs it may have started need a check.
+  update public.print_jobs
+     set status = 'queued', agent_id = null, lease_until = null, updated_at = now()
+   where agent_id = p_agent_id and status = 'claimed';
+  update public.print_jobs
+     set status = 'needs_check', lease_until = null, updated_at = now(),
+         error_code = 'agent_removed',
+         error_message = 'The computer was removed while printing. Check the printer before printing again.'
+   where agent_id = p_agent_id and status = 'printing';
+
+  return jsonb_build_object('id', p_agent_id, 'revoked', true);
+end;
+$$;
+
+create or replace function public.set_order_payment(
+  p_order_id uuid,
+  p_action   text,
+  p_channel  text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order       public.orders%rowtype;
+  v_status      text;
+  v_channel     text;
+  v_paid_at     timestamptz;
+  v_refunded_at timestamptz;
+  v_refund      integer;
+  v_row         public.orders%rowtype;
+begin
+  select * into v_order from public.orders where id = p_order_id;
+  if not found then
+    raise exception 'order not found' using errcode = 'P0002';
+  end if;
+  if not public.is_shop_owner(v_order.shop_id) then
+    raise exception 'you do not have permission to change this order' using errcode = '42501';
+  end if;
+
+  v_status      := v_order.payment_status;
+  v_channel     := v_order.payment_channel;
+  v_paid_at     := v_order.paid_at;
+  v_refunded_at := v_order.refunded_at;
+  v_refund      := v_order.refund_paise;
+
+  if p_action = 'set_pending' then
+    if v_status <> 'unpaid' then
+      raise exception 'only an unpaid order can be marked as payment pending' using errcode = '22023';
+    end if;
+    if p_channel is distinct from 'online' then
+      raise exception 'a pending payment has to be online' using errcode = '22023';
+    end if;
+    if v_order.status in ('cancelled', 'rejected') then
+      raise exception 'a cancelled or rejected order cannot take a payment' using errcode = '22023';
+    end if;
+    v_status  := 'pending';
+    v_channel := 'online';
+
+  elsif p_action = 'set_paid' then
+    if v_status not in ('unpaid', 'pending') then
+      raise exception 'this order is already paid or refunded' using errcode = '22023';
+    end if;
+    if p_channel is null or p_channel not in ('cash', 'online') then
+      raise exception 'choose cash or online' using errcode = '22023';
+    end if;
+    if v_order.status in ('cancelled', 'rejected') then
+      raise exception 'a cancelled or rejected order cannot take a payment' using errcode = '22023';
+    end if;
+    v_status  := 'paid';
+    v_channel := p_channel;
+    v_paid_at := now();
+
+  elsif p_action = 'set_unpaid' then
+    if v_status <> 'pending' then
+      raise exception 'only a pending payment can be cleared' using errcode = '22023';
+    end if;
+    v_status  := 'unpaid';
+    v_channel := null;
+
+  elsif p_action = 'refund' then
+    if v_status <> 'paid' then
+      raise exception 'only a paid order can be refunded' using errcode = '22023';
+    end if;
+    v_status      := 'refunded';
+    v_refunded_at := now();
+    v_refund      := v_order.total_paise;
+
+  else
+    raise exception 'unknown payment action' using errcode = '22023';
+  end if;
+
+  update public.orders
+     set payment_status  = v_status,
+         payment_channel = v_channel,
+         paid_at         = v_paid_at,
+         refunded_at     = v_refunded_at,
+         refund_paise    = v_refund
+   where id = p_order_id
+  returning * into v_row;
+
+  return jsonb_build_object(
+    'id',              v_row.id,
+    'payment_status',  v_row.payment_status,
+    'payment_channel', v_row.payment_channel,
+    'paid_at',         v_row.paid_at,
+    'refund_paise',    v_row.refund_paise
+  );
+end;
+$$;
+
 -- the 0015-0025 chain pins these functions to search_path = public, pg_temp; keep that
 alter function public.agent_claim_next_job(text) set search_path = public, pg_temp;
 alter function public.agent_mark_printing(text, uuid, integer) set search_path = public, pg_temp;
 alter function public.retry_print_job(uuid, boolean) set search_path = public, pg_temp;
 alter function public._queue_order_for_print(uuid, uuid) set search_path = public, pg_temp;
+alter function public.recover_expired_print_jobs(uuid) set search_path = public, pg_temp;
+alter function public.revoke_print_agent(uuid) set search_path = public, pg_temp;
+alter function public.set_order_payment(uuid, text, text) set search_path = public, pg_temp;
 drop function if exists public.orders_cancel_unprintable_jobs();
 drop function if exists public.order_is_printable(text, text);
 commit;

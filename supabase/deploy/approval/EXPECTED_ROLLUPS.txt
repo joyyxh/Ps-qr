@@ -57,3 +57,11 @@ indexes 76 39ab5ff5588b2765f52a1bb3321ac883
 policies 20 acae938473f658365d090954583db12a
 rls 26 616e92c3a1debdaacc52e9a50b2c8886
 triggers 21 dcd524293f88682e0c133dd7068b04ac
+## after 0027 (print_eligibility): NOT part of S1 to S7, not approved; valid on top of the S4 final state, for both the staging and the production path
+columns 26 83b32730a8d92e568d66293a77df7689
+constraints 156 24c7f8824b6739c717dcfe408db5cd01
+functions 104 8d977d299fb74dc4950a099032d60e0b
+indexes 76 39ab5ff5588b2765f52a1bb3321ac883
+policies 20 acae938473f658365d090954583db12a
+rls 26 616e92c3a1debdaacc52e9a50b2c8886
+triggers 22 eeb79597d3834b33ad329d75c92e0d54

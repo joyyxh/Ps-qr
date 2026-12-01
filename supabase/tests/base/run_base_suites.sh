@@ -52,6 +52,7 @@ cleanup
 for migration in "$ROOT"/supabase/migrations/*.sql; do
   case "$(basename "$migration")" in
     0011_*|0012_*|0013_*|0014_*) echo "refusing: unexpected Chain A file $(basename "$migration")" >&2; exit 2 ;;
+    0027_*) continue ;;   # applied separately below: the base template is the pre-0027 baseline
     0015_*|0016_*|0017_*|0018_*|0019_*|0020_*|0021_*|0022_*|0023_*|0024_*|0025_*|0001_*|0002_*|0003_*|0004_*|0005_*|0006_*|0007_*|0008_*|0009_*|0010_*) ;;
     *) echo "refusing: unexpected migration file $(basename "$migration")" >&2; exit 2 ;;
   esac
@@ -116,15 +117,15 @@ for index in "${!PROPOSAL_SUITES[@]}"; do
   "${PSQL[@]}" -d postgres -c "drop database if exists \"$db\""
 done
 
-# Third pass: the print eligibility PROPOSAL (0027). The existing print, UPI, order, feature and statistics suites must
+# Third pass: migration 0027 (print eligibility) applied on a copy of the pre-0027 template. The existing print, UPI, order, feature and statistics suites must
 # still pass with it applied, then the print-safety race tests (real second sessions, synthetic data) must all pass.
-PROPOSAL27="$ROOT/supabase/proposals/0027_print_eligibility_PROPOSAL.sql"
+PROPOSAL27="$ROOT/supabase/migrations/0027_print_eligibility.sql"
 P27_SUITES=(stage8_print stage9_upi stage5_orders stage6_features stage7_stats)
 P27_MINIMUM=(48 12 23 42 54)
 for index in "${!P27_SUITES[@]}"; do
   suite="${P27_SUITES[$index]}"
   db="base_run_p27_$suite"
-  echo "== $suite (with the 0027 proposal applied)"
+  echo "== $suite (with migration 0027 applied)"
   "${PSQL[@]}" -d postgres -c "drop database if exists \"$db\"" -c "create database \"$db\" template \"$TEMPLATE\""
   "${PSQL[@]}" -d "$db" -f "$PROPOSAL27" >/dev/null
   set +e
@@ -141,7 +142,7 @@ for index in "${!P27_SUITES[@]}"; do
   fi
   "${PSQL[@]}" -d postgres -c "drop database if exists \"$db\""
 done
-echo "== print-safety race tests with the 0027 proposal applied"
+echo "== print-safety race tests with migration 0027 applied"
 if ! "$HERE/../print_safety/run_print_safety.sh" "$HOST_ARG" "$PORT_ARG" "$TEMPLATE" proposal; then
   overall=1
 fi
