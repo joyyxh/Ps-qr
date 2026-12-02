@@ -49,6 +49,18 @@ diagnose() { # print what the WebView showed, for the log and the artifact
   } | tee -a "$OUT/diagnostics.txt"
 }
 
+back_evidence() { # label -> what the app and Android did with the Back key (shown in the run log and the artifact)
+  {
+    echo "--- Back evidence: $1"
+    echo "window focus: $(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 -E 'mCurrentFocus' || echo unknown)"
+    echo "app Back log lines (tag QRquick; 'the native Back callback ran' means the key reached the app):"
+    adb logcat -d -s QRquick:I 2>/dev/null | tr -d '\r' | tail -n 10 || true
+    echo "Android Back dispatch lines:"
+    adb logcat -d -t 4000 2>/dev/null | tr -d '\r' | grep -iE 'CoreBackPreview|OnBackInvoked|KEYCODE_BACK|keycode=4|Back key|InputDispatcher.*(focus|drop|anr)' | tail -n 12 || true
+    echo "page hash now: $(printf '%s' "$PAGE" | grep -o '"url":"[^"]*"' | head -1)"
+  } | tee -a "$OUT/diagnostics.txt"
+}
+
 open_webview() { # forward the app's DevTools socket to a local port
   local pid socket=""
   for _ in $(seq 1 40); do
@@ -152,12 +164,14 @@ if click_text 'Create an account'; then
     pass "navigation: Back returns to the sign-in screen"
   elif printf '%s' "$PAGE" | grep -Fq 'Create an owner account'; then
     warn "navigation: the first Back key press did not reach the app; pressing Back again"
+    back_evidence "after the first Back press"
     adb shell input keyevent KEYCODE_BACK
     sleep 2
     if wait_for_signin 30; then
       pass "navigation: Back returns to the sign-in screen (on the second key press)"
     else
       fail "navigation: Back did not return to the sign-in screen after two key presses"
+      back_evidence "after the second Back press"
       diagnose
     fi
   else
