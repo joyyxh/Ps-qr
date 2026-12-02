@@ -49,6 +49,31 @@ diagnose() { # print what the WebView showed, for the log and the artifact
   } | tee -a "$OUT/diagnostics.txt"
 }
 
+focus_line() { adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 -E 'mCurrentFocus' || true; }
+
+# The emulator's own launcher can show "Application Not Responding: com.android.launcher3" on a slow runner. That
+# system dialog takes input focus, so a Back key press goes to the dialog and never reaches the app (seen in
+# the 4 runs on a2cd11c: window focus was the dialog and the app logged no Back callback). Dismiss it with its
+# "Wait" button before sending keys, and say so in the log. This touches only the emulator's launcher dialog.
+dismiss_system_anr_dialog() {
+  local tries=0 xml bounds x1 y1 x2 y2
+  while [ "$tries" -lt 4 ] && focus_line | grep -q 'Application Not Responding'; do
+    tries=$((tries + 1))
+    echo "      note: a system 'Application Not Responding' dialog has input focus: $(focus_line | tr -s ' ')" | tee -a "$RESULTS"
+    adb shell uiautomator dump /sdcard/anr-window.xml >/dev/null 2>&1 || true
+    xml="$(adb shell cat /sdcard/anr-window.xml 2>/dev/null | tr -d '\r' || true)"
+    bounds="$(printf '%s' "$xml" | grep -o 'resource-id="android:id/aerr_wait"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' || true)"
+    if [ -n "$bounds" ]; then
+      read -r x1 y1 x2 y2 <<< "$(printf '%s' "$bounds" | grep -o '[0-9]\+' | tr '\n' ' ')"
+      echo "      note: tapping Wait at $(( (x1 + x2) / 2 )),$(( (y1 + y2) / 2 ))" | tee -a "$RESULTS"
+      adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))
+    else
+      echo "      note: the dialog's Wait button was not found in the window dump" | tee -a "$RESULTS"
+    fi
+    sleep 3
+  done
+}
+
 back_evidence() { # label -> what the app and Android did with the Back key (shown in the run log and the artifact)
   {
     echo "--- Back evidence: $1"
@@ -158,6 +183,8 @@ if click_text 'Create an account'; then
   # native back handler never runs), and the page stays on the create-account screen. When that
   # happens the check presses Back once more and reports a WARN, so the retry is visible in the run.
   # A Back that does nothing on both presses still fails.
+  adb shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+  dismiss_system_anr_dialog
   adb shell input keyevent KEYCODE_BACK
   sleep 2
   if wait_for_signin 8; then
@@ -165,6 +192,7 @@ if click_text 'Create an account'; then
   elif printf '%s' "$PAGE" | grep -Fq 'Create an owner account'; then
     warn "navigation: the first Back key press did not reach the app; pressing Back again"
     back_evidence "after the first Back press"
+    dismiss_system_anr_dialog
     adb shell input keyevent KEYCODE_BACK
     sleep 2
     if wait_for_signin 30; then
