@@ -1,0 +1,147 @@
+name: Windows installer lifecycle (MSI primary, NSIS 3.11 optional)
+
+# Release gate for the Windows installer. For each variant, on a fresh runner: build version 1.0.1 and 1.0.2 of the TEST
+# app, install 1.0.1 silently, put a marker file in the app's data folder, install 1.0.2 OVER it (the upgrade), check
+# that there is exactly one installed entry at 1.0.2 and that the marker survived, then uninstall and check that the
+# program and its entry are gone. Publishes nothing. Runs only when this file changes, or manually.
+#
+# MSI is the primary target (docs/WINDOWS_INSTALLER.md). NSIS 3.11 is offered only if all replicas pass here.
+# This does NOT replace the physical Windows 11 acceptance test (docs/PHYSICAL_ACCEPTANCE.md section F).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [stage7-implementation-2026-11-13]
+    paths:
+      - '.github/workflows/windows-installer-lifecycle.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  lifecycle:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [msi, nsis-3.11]
+        replica: [1, 2, 3]
+    name: ${{ matrix.variant }} r${{ matrix.replica }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      STAGING_SUPABASE_URL: https://nbzojqlqkrydcjtogwrb.supabase.co
+      STAGING_PUBLISHABLE_KEY: sb_publishable_UpfLIYP73ohW6d33Wh7xgA_rFV6vgPd
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install packager and copy the TEST web app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm ci --no-audit --no-fund
+          npm run copy-web:staging-package
+
+      - name: Prepare NSIS 3.11 (nsis-3.11 only)
+        if: matrix.variant == 'nsis-3.11'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:BUILD_SHA = 'prime'
+          npx electron-builder --win nsis --x64 --publish never
+          $cache = Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\nsis'
+          $nsisDir = (Get-ChildItem $cache -Directory | Where-Object { $_.Name -like 'nsis-3*' } | Select-Object -First 1).FullName
+          $zip = Join-Path $env:RUNNER_TEMP 'nsis-3.11.zip'
+          Invoke-WebRequest -Uri 'https://sourceforge.net/projects/nsis/files/NSIS%203/3.11/nsis-3.11.zip/download' -OutFile $zip -UserAgent 'curl/8'
+          Write-Host "nsis-3.11.zip sha256 $((Get-FileHash $zip -Algorithm SHA256).Hash)"
+          Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'nsis311')
+          $src = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'nsis311') -Directory | Select-Object -First 1).FullName
+          foreach ($d in 'Bin','Stubs','Plugins','Include','Contrib') {
+            if (Test-Path "$src\$d") {
+              if (Test-Path "$nsisDir\$d") { Remove-Item "$nsisDir\$d" -Recurse -Force }
+              Copy-Item "$src\$d" "$nsisDir\$d" -Recurse -Force
+            }
+          }
+          & "$nsisDir\Bin\makensis.exe" /VERSION
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.build.nsis.warningsAsErrors=false;fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
+          Remove-Item dist -Recurse -Force
+
+      - name: Build version 1.0.1 and 1.0.2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $target = if ('${{ matrix.variant }}' -eq 'msi') { 'msi' } else { 'nsis' }
+          $ext = if ($target -eq 'msi') { '*.msi' } else { '*-setup.exe' }
+          New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'pk') | Out-Null
+          foreach ($v in '1.0.1', '1.0.2') {
+            node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.version='$v';fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
+            $env:BUILD_SHA = 'v' + ($v -replace '\.', '')
+            npx electron-builder --win $target --x64 --publish never
+            if ($LASTEXITCODE -ne 0) { throw "build $v failed" }
+            $f = Get-ChildItem dist -Filter $ext | Select-Object -First 1
+            Copy-Item $f.FullName (Join-Path $env:RUNNER_TEMP "pk\$v-$($f.Name)")
+            Remove-Item dist -Recurse -Force
+          }
+          Get-ChildItem (Join-Path $env:RUNNER_TEMP 'pk') | Format-Table Name, Length
+
+      - name: Install 1.0.1, upgrade to 1.0.2, uninstall
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $variant = '${{ matrix.variant }}'
+          $pk = Join-Path $env:RUNNER_TEMP 'pk'
+          $v1 = (Get-ChildItem $pk -Filter '1.0.1-*').FullName
+          $v2 = (Get-ChildItem $pk -Filter '1.0.2-*').FullName
+          $findings = @()
+          function Entries {
+            $roots = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+            foreach ($r in $roots) { if (Test-Path $r) { Get-ChildItem $r | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'QRquick*' } } }
+          }
+          function FindExe { Get-ChildItem -Path $env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)} -Filter 'QRquick.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          function Install($f) {
+            if ($variant -eq 'msi') { $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$f`"", '/qn', '/l*v', "`"$env:RUNNER_TEMP\msi.log`"") -Wait -PassThru }
+            else { $p = Start-Process -FilePath $f -ArgumentList @('/S') -Wait -PassThru }
+            return $p.ExitCode
+          }
+          if ((Entries | Measure-Object).Count -ne 0) { throw 'runner already has a QRquick entry' }
+
+          $c1 = Install $v1
+          $e1 = FindExe
+          Write-Host "install 1.0.1: exit $c1, exe $($e1.FullName)"
+          if ($c1 -ne 0 -or -not $e1) { if (Test-Path "$env:RUNNER_TEMP\msi.log") { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 60 }; throw "install 1.0.1 failed (exit $c1)" }
+          Write-Host "version on disk: $($e1.VersionInfo.ProductVersion)"
+
+          # user data that must survive an upgrade
+          $data = Join-Path $env:APPDATA 'QRquick'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          'keep me' | Out-File (Join-Path $data 'lifecycle-marker.txt')
+
+          $c2 = Install $v2
+          $e2 = FindExe
+          $ent = @(Entries)
+          Write-Host "upgrade to 1.0.2: exit $c2, entries: $($ent.Count), versions: $(($ent | ForEach-Object { $_.DisplayVersion }) -join ',')"
+          if ($c2 -ne 0) { if (Test-Path "$env:RUNNER_TEMP\msi.log") { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 60 }; throw "upgrade failed (exit $c2)" }
+          if ($ent.Count -ne 1) { throw "expected exactly one installed entry after the upgrade, found $($ent.Count)" }
+          if ($ent[0].DisplayVersion -notlike '1.0.2*') { throw "entry version is $($ent[0].DisplayVersion), expected 1.0.2" }
+          if (-not $e2 -or $e2.VersionInfo.ProductVersion -notlike '1.0.2*') { throw "program on disk is $($e2.VersionInfo.ProductVersion), expected 1.0.2" }
+          if (-not (Test-Path (Join-Path $data 'lifecycle-marker.txt'))) { throw 'user data marker was lost in the upgrade' }
+
+          # uninstall
+          if ($variant -eq 'msi') {
+            $u = (Start-Process msiexec.exe -ArgumentList @('/x', "`"$v2`"", '/qn') -Wait -PassThru).ExitCode
+          } else {
+            $un = Get-ChildItem (Split-Path $e2.FullName) -Filter 'Uninstall*.exe' | Select-Object -First 1
+            if (-not $un) { throw 'NSIS uninstaller not found next to the app' }
+            $u = (Start-Process -FilePath $un.FullName -ArgumentList @('/S') -Wait -PassThru).ExitCode
+            Start-Sleep -Seconds 8   # the NSIS uninstaller copies itself and returns early
+          }
+          Write-Host "uninstall: exit $u"
+          if ($u -ne 0) { throw "uninstall failed (exit $u)" }
+          if (FindExe) { throw 'QRquick.exe is still present after the uninstall' }
+          if ((Entries | Measure-Object).Count -ne 0) { throw 'an installed entry remains after the uninstall' }
+          $msg = "RESULT $variant r${{ matrix.replica }}: install 1.0.1 ok, upgrade to 1.0.2 ok (one entry, data kept), uninstall ok"
+          Write-Host $msg
+          $msg | Out-File -Append $env:GITHUB_STEP_SUMMARY

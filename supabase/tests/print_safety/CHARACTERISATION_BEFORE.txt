@@ -1,0 +1,10 @@
+case1 order after refund: printing/refunded
+case1 job after refund: queued
+case1 agent claim returns a job: true
+case1 job after claim: claimed
+case1 mark_printing on refunded order: ok
+case1 job finally: printing on an order that is refunded
+case2 claimed before refund: true
+case2 mark_printing after refund: ok
+case2 job finally: printing
+case3 retry on refunded order: the order must be printing and paid
