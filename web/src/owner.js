@@ -50,6 +50,7 @@ import {
   printJobLabel,
   refundedAfterPrintingNotice,
   retryOptions,
+  shopLimitMessage,
 } from './logic.js';
 import { createStatsPages } from './owner-stats.js';
 import { createLicencePages } from './owner-licence.js';
@@ -401,6 +402,8 @@ export function createOwnerPages({ app, auth, ownerApi, config = window.PRINTNES
     if (err.code === '23514' && /shops_slug_reserved/.test(err.message)) {
       return 'That web address is reserved. Choose another.';
     }
+    const limit = shopLimitMessage(err);
+    if (limit) return limit;
     if (err.code === '42501') return 'You do not have permission to do that.';
     if (err.code === '22023') {
       return 'That change is not allowed for this order. It may have changed since the page loaded. Refresh and try again.';

@@ -52,7 +52,7 @@ cleanup
 for migration in "$ROOT"/supabase/migrations/*.sql; do
   case "$(basename "$migration")" in
     0011_*|0012_*|0013_*|0014_*) echo "refusing: unexpected Chain A file $(basename "$migration")" >&2; exit 2 ;;
-    0027_*) continue ;;   # applied separately below: the base template is the pre-0027 baseline
+    0027_*|0028_*) continue ;;   # applied separately below: the base template is the pre-0027 baseline
     0015_*|0016_*|0017_*|0018_*|0019_*|0020_*|0021_*|0022_*|0023_*|0024_*|0025_*|0001_*|0002_*|0003_*|0004_*|0005_*|0006_*|0007_*|0008_*|0009_*|0010_*) ;;
     *) echo "refusing: unexpected migration file $(basename "$migration")" >&2; exit 2 ;;
   esac
@@ -144,6 +144,36 @@ for index in "${!P27_SUITES[@]}"; do
 done
 echo "== print-safety race tests with migration 0027 applied"
 if ! "$HERE/../print_safety/run_print_safety.sh" "$HOST_ARG" "$PORT_ARG" "$TEMPLATE" proposal; then
+  overall=1
+fi
+
+# Fourth pass: migration 0028 (platform-wide pilot cap of 30 shops) applied on a copy of the template. The new cap suite must pass, and every existing
+# suite that creates shops or orders must still pass with the cap trigger installed (the seed has 2 shops, far below the cap).
+PROPOSAL28="$ROOT/supabase/migrations/0028_pilot_shop_cap.sql"
+P28_SUITES=(stage13_shop_cap stage1_isolation stage3_owner stage5_orders stage6_features stage11_hardening)
+P28_MINIMUM=(20 30 30 23 42 11)
+for index in "${!P28_SUITES[@]}"; do
+  suite="${P28_SUITES[$index]}"
+  db="base_run_p28_$suite"
+  echo "== $suite (with migration 0028 applied)"
+  "${PSQL[@]}" -d postgres -c "drop database if exists \"$db\"" -c "create database \"$db\" template \"$TEMPLATE\""
+  "${PSQL[@]}" -d "$db" -f "$PROPOSAL28" >/dev/null
+  set +e
+  psql -X -q --csv -v ON_ERROR_STOP=1 -d "$db" -f "$ROOT/supabase/tests/${suite}_tests.sql" \
+    > "$OUT/p28_$suite.csv" 2> "$OUT/p28_$suite.err"
+  rc=$?
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    echo "$suite: psql exit $rc, the suite aborted"
+    cat "$OUT/p28_$suite.err"
+    overall=1
+  elif ! python3 "$HERE/check_results.py" "$OUT/p28_$suite.csv" "$suite" "${P28_MINIMUM[$index]}"; then
+    overall=1
+  fi
+  "${PSQL[@]}" -d postgres -c "drop database if exists \"$db\""
+done
+echo "== shop cap: concurrency, isolation level and rollback tests"
+if ! "$HERE/../shop_cap/run_shop_cap.sh" "$HOST_ARG" "$PORT_ARG" "$TEMPLATE"; then
   overall=1
 fi
 

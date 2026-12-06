@@ -994,3 +994,15 @@ export function recoveryCodesText(username, codes) {
     '',
   ].join('\n');
 }
+
+// Migration 0028 caps the whole platform at 30 shops during the pilot. The database refuses shop 31 with
+// SQLSTATE QR001 (and QR002 if a caller somehow used a non-read-committed transaction). Existing shops are never affected.
+export const SHOP_LIMIT_MESSAGE =
+  'QRquick is in a limited pilot and has reached its maximum number of shops, so a new shop cannot be created right now. Your existing shops and orders are not affected. Please contact QRquick support to join the waiting list.';
+
+export function shopLimitMessage(err) {
+  if (!err) return '';
+  if (err.code === 'QR001' || /limited pilot and has reached its maximum/i.test(String(err.message || ''))) return SHOP_LIMIT_MESSAGE;
+  if (err.code === 'QR002') return 'Your shop could not be created because of a temporary server setting. Please try again, and contact support if it keeps happening.';
+  return '';
+}
