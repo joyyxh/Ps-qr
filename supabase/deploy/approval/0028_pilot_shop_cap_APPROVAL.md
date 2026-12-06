@@ -31,7 +31,7 @@ If `shops` is exactly 30, new shops are refused immediately after applying; conf
 - A ledger row for `0028` exists after the normal apply path.
 
 ## Data-preservation checks (before and after; counts must match)
-`select count(*) from public.shops`, `shop_memberships`, `orders`, `order_files` (or the files table), and `md5(string_agg(id::text, ',' order by id))` of `public.shops`.
+`select count(*) from public.shops`, `shop_memberships`, `orders`, `customer_files`, `order_items`, and `md5(string_agg(id::text, ',' order by id))` of `public.shops`.
 
 ## Rollback
 Run `supabase/deploy/full_chain/rollback_0028.sql` (drops the trigger and two functions; touches no data). Its ledger row must be removed with the owner-approved ledger-aware procedure, never by hand and never via `apply_migration`. Verified locally on PostgreSQL 16 only: rollback restores the exact pre-0028 fingerprint, repeats safely, and a 31st shop can be created again afterwards. **PostgreSQL 17 is not verified locally** (CI rehearsal job covers PG17).
