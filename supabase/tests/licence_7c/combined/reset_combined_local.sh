@@ -22,6 +22,9 @@ for f in "$ROOT"/supabase/migrations/*.sql; do
   psql -X -d "$DB" -v ON_ERROR_STOP=1 -q -f "$f"
   n=$((n+1))
 done
+# The licence tests create far more than 30 throwaway shops. The pilot shop cap (0028) has its own suites
+# (supabase/tests/stage13_shop_cap_tests.sql, supabase/tests/shop_cap/), so it is switched off in THIS disposable database only.
+psql -X -d "$DB" -v ON_ERROR_STOP=1 -q -c "alter table public.shops disable trigger shops_pilot_cap"
 psql -X -d "$DB" -v ON_ERROR_STOP=1 -q -f "$HERE/00b_shop_defaults_for_licence_tests.sql"
 psql -X -d "$DB" -v ON_ERROR_STOP=1 -q -c "insert into public.licence_config (key, value) values ('staging_backdate_window_days', '31');"
 echo "combined reset ok: ${DB} (platform stand-ins, ${n} migrations, licence test defaults, staging row 31 days)"

@@ -32,8 +32,8 @@ struct(){ q "$1" -At -f "$CU/fingerprint.sql" > "$OUT/$2.fingerprint"; q "$1" -A
 same() { for k in digests users; do cmp -s "$OUT/$1.$k" "$OUT/$2.$k" || { diff "$OUT/$1.$k" "$OUT/$2.$k" | head; fail "$k differ: $1 vs $2"; }; done; }
 CHAIN="0010_print_agents 0015_licence_foundation 0016_licence_admin_rpcs 0017_licence_admin_read_rpcs 0018_auto_print 0019_advisor_fixes 0020_upi_order_and_print_hardening 0021_owner_username_auth 0022_owner_guard_at_commit 0023_owner_write_policies_and_indexes 0024_owner_legacy_claim 0025_security_hardening"
 # the chain must be exactly the migrations on the branch after 0009 (no Chain A files, nothing forgotten).
-# 0027 (print eligibility) is not part of S1 to S7; it is rehearsed separately in step 7.
-[ "$(ls "$MIG" | sed 's/\.sql$//' | awk '$0 > "0009_zzz" && $0 !~ /^0027_/' | xargs)" = "$CHAIN" ] || fail "migration list on disk differs from the rehearsal chain"
+# 0027 (print eligibility) and 0028 (pilot shop cap) are not part of S1 to S7; they are rehearsed separately in steps 7 and 8.
+[ "$(ls "$MIG" | sed 's/\.sql$//' | awk '$0 > "0009_zzz" && $0 !~ /^0027_/ && $0 !~ /^0028_/' | xargs)" = "$CHAIN" ] || fail "migration list on disk differs from the rehearsal chain"
 check_rows() { awk -F'|' -v want="$2" 'NF>=3{ if($2=="t")o++; else b++; print "   " $0 > "/dev/stderr" } END{ if (o!=want||b>0){print "checks ok=" o+0 " bad=" b+0 > "/dev/stderr"; exit 1} }' "$1"; }
 
 say "1. baseline (production shape on 0001-0009) and backup"
@@ -145,6 +145,26 @@ q "$DB" -1 -f "$MIG/0027_print_eligibility.sql" >/dev/null || fail "0027 did not
 struct "$DB" s_0027b
 for k in fingerprint functions; do diff <(norm "$OUT/s_0027.$k") <(norm "$OUT/s_0027b.$k") >/dev/null || fail "re-applying 0027 differs from the first application ($k)"; done
 echo "   re-applying 0027 after its rollback gives the same state as the first application"
+
+say "8. 0028 (pilot cap of 30 shops), NOT part of S1 to S7: apply after 0027, check, roll back, re-apply"
+struct "$DB" s_pre0028
+snap "$DB" pre0028
+SHOPS_BEFORE=$(q "$DB" -At -c "select count(*) from public.shops")
+q "$DB" -1 -f "$MIG/0028_pilot_shop_cap.sql" >/dev/null 2>"$OUT/0028.err" || { cat "$OUT/0028.err"; fail "0028 failed"; }
+snap "$DB" after_0028; same pre0028 after_0028
+q "$DB" -At -c "select public.pilot_shop_limit()" | grep -qx 30 || fail "pilot_shop_limit is not 30"
+q "$DB" -At -c "select count(*) from pg_trigger where tgrelid='public.shops'::regclass and tgname='shops_pilot_cap' and tgenabled='O'" | grep -qx 1 || fail "cap trigger missing"
+echo "   0028 applied in one transaction; $SHOPS_BEFORE existing shops, rows and users identical to before"
+struct "$DB" s_0028
+q "$DB" -1 -f "$HERE/rollback_0028.sql" >/dev/null 2>"$OUT/rollback_0028.err" || { cat "$OUT/rollback_0028.err"; fail "rollback_0028 failed"; }
+struct "$DB" s_rb0028
+for k in fingerprint functions; do diff <(norm "$OUT/s_pre0028.$k") <(norm "$OUT/s_rb0028.$k") >/dev/null || { diff <(norm "$OUT/s_pre0028.$k") <(norm "$OUT/s_rb0028.$k") | head -12; fail "$k after rollback_0028 differs from before 0028"; }; done
+snap "$DB" after_rb0028; same pre0028 after_rb0028
+echo "   after rollback_0028.sql the schema fingerprint and every function definition equal the state before 0028, data unchanged"
+q "$DB" -1 -f "$MIG/0028_pilot_shop_cap.sql" >/dev/null || fail "0028 did not re-apply after its rollback"
+struct "$DB" s_0028b
+for k in fingerprint functions; do diff <(norm "$OUT/s_0028.$k") <(norm "$OUT/s_0028b.$k") >/dev/null || fail "re-applying 0028 differs from the first application ($k)"; done
+echo "   re-applying 0028 after its rollback gives the same state as the first application"
 
 admin "drop database $RESTORED"
 echo "== full-chain rehearsal PASSED (output: $OUT)"
