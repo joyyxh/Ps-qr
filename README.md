@@ -150,30 +150,15 @@ Only shop owners use `#/owner`. The owner pages require a Supabase session, and
 all shop/order/file operations are checked again by RLS and owner-only edge
 functions. No service-role key is shipped to the browser or APK.
 
-### Supabase email confirmation setup
+### Owner sign-in (username and password, no email)
 
-The source does not invent a production domain. Set the real deployed HTTPS site
-URL in the Supabase Dashboard for project `printnest` (`qvnwqrevgyootaaunrto`):
-
-1. **Authentication → URL Configuration → Site URL:**
-   `https://YOUR-REAL-DEPLOYED-DOMAIN/`
-2. **Authentication → URL Configuration → Redirect URLs:** add the same exact
-   URL, including the trailing slash. Add a separate local development URL only
-   if needed; do not use it for a release APK.
-3. **Authentication → Providers → Email:** keep email provider enabled and
-   enable **Confirm email** for owner registration.
-
-The web app sends `redirect_to` only when it has a safe HTTPS URL. On a deployed
-HTTPS page it uses that page as the fallback. The Android packaging script copies
-`PRINTNEST_PUBLIC_URL` into both `publicBaseUrl` and `authRedirectUrl`; therefore
-the release workflow must receive the real deployed URL, not localhost.
-
-Supabase confirmation links return tokens in the URL fragment. `web/src/app.js`
-now consumes that fragment, calls `/auth/v1/user` with the access token, persists
-the session, removes the tokens from browser history, and opens the owner area.
-No Android deep-link configuration is required when confirmation opens the real
-HTTPS website. A native deep link is an optional future enhancement, not a
-requirement for this flow.
+Owners register, sign in and recover with a **username and a password**, and have ten one-time recovery codes
+(`docs/AUTH_REDESIGN.md`, `docs/CLAIM_RUNBOOK.md`). There is **no email, OTP or confirmation-link step**, so no email
+provider, Site URL or redirect configuration is needed for owner sign-in. The Supabase email provider is not used by the
+app; legacy email endpoints that remain on the hosted projects are tracked as blocker B8 in `docs/AUTH_REDESIGN.md`.
+The browser keeps the owner session and clears it on sign-out. The web app, the APK and the desktop app all sign in the
+same way. Hosted Auth settings are changed only by the owner in the Supabase dashboard (`docs/DASHBOARD_SETTINGS.md`);
+this repository never changes them.
 
 ## What is verified
 
@@ -387,10 +372,9 @@ downloads may not save inside the app (see "What is not verified").
    - `supabase/tests/stage6_features_tests.sql` (features and payment QR, needs migrations 0004 and 0005; no run recorded yet)
    - `supabase/tests/stage7_stats_tests.sql` (payments and statistics, needs migration 0006)
    - `supabase/tests/stage3_owner_tests.sql` (needs the dev seed)
-10. In Supabase Auth settings, set the Site URL to the address the web app is served from,
-    because confirmation emails link there. If email confirmation is on, a new owner must
-    click the link before the first sign-in. Turn on leaked password protection (see the
-    advisor link above).
+10. In Supabase Auth settings, turn on leaked password protection (see the advisor link above).
+    Owner sign-in uses a username and password, so no email confirmation or Site URL setting is
+    needed for it (see "Owner sign-in" above).
 11. In `web/config.js`, set `publicBaseUrl` to the published https address (for example
     `https://printnest.example/`) before printing any QR code.
 

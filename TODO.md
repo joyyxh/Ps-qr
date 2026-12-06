@@ -20,7 +20,7 @@
 ## Owner/admin access
 
 - [ ] Only owners/staff access registration, login, shop management, order management, payment verification, and printer controls.
-- [ ] Repair and test Supabase email confirmation, password recovery, HTTPS redirect configuration, secure callback, session persistence, and logout.
+- [ ] Username-and-password owner sign-in, recovery codes, session persistence and logout work in the web app, APK and desktop app. (Email confirmation was replaced by usernames, `docs/AUTH_REDESIGN.md`; automated tests exist, physical-device check pending.)
 - [ ] Owner setup supports shop details, QR generation, UPI QR upload, prices, services, paper sizes, printer capabilities, and staff access where implemented.
 - [ ] Owner dashboard supports new, payment-pending, paid/confirmed, waiting-to-print, printing, completed, cancelled, rejected, refund/dispute records, statistics, revenue/payment summaries, search, filters, history, printer status, and settings.
 - [ ] Every authorization decision is enforced server-side with Supabase RLS/RPC/edge-function checks, not only hidden UI controls.

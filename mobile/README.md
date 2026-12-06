@@ -89,9 +89,7 @@ npx cap open android     # build from Android Studio, or run ./gradlew assembleD
   `web/icons/qrquick-mark.png` by `mobile/scripts/make-launcher-icons.sh` and copied into the
   Android project by the APK workflow. Recent apps use the same icon. Not yet checked on a
   real phone's launcher.
-- **Sign-in e-mails.** Verification codes come from Supabase Auth. Delivery to a real inbox has
-  not been tested, and the hosted Supabase settings need an owner check. See
-  `docs/OWNER_EMAIL_VERIFICATION.md`.
+- **Sign-in.** Owners sign in with a username and password (no e-mail or one-time code). Session persistence on a real phone is still to be checked by hand (`docs/PHYSICAL_ACCEPTANCE.md`).
 
 ## What the emulator check covers
 

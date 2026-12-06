@@ -140,7 +140,7 @@ shop functions.
    backup checks are repeated on the day.
 2. The migrations are applied in order, and the preflight shows the expected state.
 3. The owner approves merging the release commit into `main`, and the website is published.
-4. The owner tests sign-in with a non-team email address (see `OWNER_EMAIL_VERIFICATION.md`).
+4. The owner tests username-and-password sign-in, sign-out and a recovery code (see `AUTH_REDESIGN.md`). Email is not used.
 
 Pull request #3 is not part of this release and is not merged by it.
 
