@@ -14,6 +14,14 @@
 - It changes **no existing row**. Existing shops, memberships, orders, payments and files are untouched. If more than 30 shops already exist, nothing is deleted or disabled; only new creation is refused.
 - Adds no table, no column, no policy, no grant. Both functions are revoked from public/anon/authenticated.
 
+## Hosted read-only reconciliation (2026-12-06, two SELECTs run with the owner's authorisation; no write)
+| Environment | Project | shops | cap trigger present |
+|---|---|---|---|
+| Staging | `nbzojqlqkrydcjtogwrb` | 3 | no |
+| Production | `qvnwqrevgyootaaunrto` | 4 | no |
+
+Both are far below 30: **no over-cap conflict**. These counts are point-in-time; repeat the Step 0 query immediately before any approved apply.
+
 ## Step 0 — read-only preflight (run by the owner or an approved operator; NOT run by Claude)
 ```sql
 select count(*) as shops from public.shops;                 -- must be <= 30 to proceed with no conflict
@@ -39,7 +47,9 @@ Run `supabase/deploy/full_chain/rollback_0028.sql` (drops the trigger and two fu
 ## Local evidence (PostgreSQL 16.15, local throwaway databases only)
 - `stage13_shop_cap_tests.sql`: 20/20.
 - `shop_cap/run_shop_cap.sh`: 32/32 — 3 rounds of 12 simultaneous `create_shop` calls at 29 shops each produce exactly one shop 30 and 11 friendly refusals; a slow transaction holding slot 30 makes the next request wait then refuse; a holder that rolls back frees the slot; repeatable-read/serializable refused; re-apply harmless; rollback exact.
-- Existing suites (isolation, owner, orders, features, hardening) still pass with 0028 applied.
+- Existing suites (isolation, owner, orders, features, hardening) still pass with 0028 applied; complete base harness green (all ten suites, proposal, 0027, 0028, print-safety).
+- Chain rehearsal (`deploy/full_chain/rehearse_chain.sh`, step 8): apply after 0027 on a legacy-data copy (rows and users byte-identical), exact rollback fingerprint, re-apply identical. Passed locally on PG16; the PG17 run is the CI job "Owner catch-up rehearsal (PostgreSQL 17)" (see FINAL_HANDOVER.md for the run on the final SHA).
+- Licence suites 125/125 (cap switched off in that disposable DB only, because those tests create >30 shops).
 
 ## Owner decisions
 1. Is 30 the right number? (Change only `pilot_shop_limit()` via a new migration.)
