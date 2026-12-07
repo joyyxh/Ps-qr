@@ -85,6 +85,9 @@ jobs:
           REHEARSAL_OUT: /tmp/owner-catch-up/full-chain
         run: supabase/deploy/full_chain/rehearse_chain.sh 127.0.0.1 5432
 
+      - name: S1 ledger-aware rollback kit on PostgreSQL 17 (42 cases, throwaway databases only)
+        run: supabase/tests/rollback_s1/run_rollback_s1.sh 127.0.0.1 5432
+
       - name: Upload the rehearsal snapshots and logs
         if: always()
         uses: actions/upload-artifact@v4
