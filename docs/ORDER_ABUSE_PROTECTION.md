@@ -17,7 +17,7 @@ A customer needs no account. The path is: `upload-file` (edge function, anonymou
 | `track_order` | 30 per address per minute on staging, none on production | Guess tracking codes | The code is the real protection |
 
 Cheap failures are already free: a `place_order` with bad items raises an error and the whole call (including its counter increment)
-rolls back, so only attempts that pass validation count. This is tested (the design notes in `run_flood.sh`).
+rolls back, so only attempts that pass validation count. I observed this while building the tests; it is noted in `run_flood.sh` but not asserted by a check.
 
 ## 2. Layered, server-enforced design
 

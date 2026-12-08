@@ -9,15 +9,8 @@ name: Owner sign-in and recovery (live staging backend)
 # GoTrue accepting the internal .invalid address, and the server-side rules and rate limits.
 
 on:
-  push:
-    branches:
-      - stage7-implementation-2026-11-13
-    paths:
-      - 'web/tests/live/**'
-      - 'supabase/functions/owner-auth/**'
-      - 'supabase/migrations/0021_owner_username_auth.sql'
-      - 'supabase/migrations/0022_owner_guard_at_commit.sql'
-      - '.github/workflows/owner-auth-staging.yml'
+  # Manual only (changed 2026-12-08): a push used to start this run, which creates staging owner accounts per run.
+  # Run it only with the owner's explicit approval.
   workflow_dispatch:
 
 permissions:
