@@ -1,4 +1,4 @@
--- Ledger-aware rollback of S1 (0015-0017), template v5. NOT APPROVED TO RUN against any hosted database. Test kit: supabase/tests/rollback_s1/ (42 cases, run on PostgreSQL 16 locally and on PostgreSQL 17 by the CI job 'Owner catch-up rehearsal (PostgreSQL 17)'; see FINAL_HANDOVER.md for the run). Placeholders (<<...>>) are filled by fill_template.py.
+-- Ledger-aware rollback of S1 (0015-0017), template v5. NOT APPROVED TO RUN against any hosted database. Test kit: supabase/tests/rollback_s1/ (42 cases, run on PostgreSQL 16 locally and on PostgreSQL 17 by the CI job 'Owner catch-up rehearsal (PostgreSQL 17)'; see FINAL_HANDOVER.md for the run). Double-angle-bracket placeholders are filled by fill_template.py.
 -- Run on a direct connection as ONE transaction (BEGIN/COMMIT are inside). Never through apply_migration.
 -- Placeholders, all filled from the fresh pre-S1 read and the post-S1 ledger read, never from memory:
 --   <<EXPECTED_ROLE>>      the role recorded at baseline (select current_user)
