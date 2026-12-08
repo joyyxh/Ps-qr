@@ -176,6 +176,10 @@ echo "== shop cap: concurrency, isolation level and rollback tests"
 if ! "$HERE/../shop_cap/run_shop_cap.sh" "$HOST_ARG" "$PORT_ARG" "$TEMPLATE"; then
   overall=1
 fi
+echo "== order flood proposal (0026): parallel sessions, header spoofing, rollback"
+if ! "$HERE/../flood/run_flood.sh" "$HOST_ARG" "$PORT_ARG"; then
+  overall=1
+fi
 
 if [ "$overall" -eq 0 ]; then
   echo "== base SQL suites: all ten passed, and the proposal suites passed"
