@@ -28,7 +28,8 @@ that is the one assumption the probe must disprove before approval. Owner decisi
 | Customer isolation | Anonymous cannot read `orders`/`order_items`; tracking returns only the one order | stage1 T10, T11 |
 | Tenant isolation | Owner cannot read or change another shop's orders, items, services, memberships, files | stage1 T12–T21; stage3 (30) |
 | Cross-shop file use | A file from shop A cannot be attached to shop B's order | stage1 T09b |
-| Anonymous order flood (`place_order`) | **Gap remains until the proposal is approved.** Today only `track_order` is limited. Proposal 0026 (per-shop 200/h, per-address 60/h, quotes) is written, tested (stage12, 17 checks) and **not applied** | `docs/RATE_LIMITS.md`, `supabase/proposals/0026_*` |
+| Anonymous order flood (`place_order`) | **Gap remains until the proposal is approved.** Today only `track_order` is limited. Proposal 0026 (per-shop 200/h, per-address 60/h, quotes) is written, tested (stage12, 17 checks; plus 15 parallel-session, header-spoofing and rollback checks in `supabase/tests/flood/run_flood.sh`, PG16 and PG17) and **not applied**; design, monitoring and rollback in `docs/ORDER_ABUSE_PROTECTION.md` | `docs/RATE_LIMITS.md`, `supabase/proposals/0026_*` |
+| Per-shop upload limit | **Not present** (per address only). Recommended follow-up, needs approval, not built | `docs/ORDER_ABUSE_PROTECTION.md` section 3 |
 | Upload and order limits together | Upload: 30 per 10 min per address (existing). Order: proposal only. Together an attacker is bounded per address on uploads but not yet bounded per shop on orders | `docs/RATE_LIMITS.md` |
 | Platform-wide shop creation | Capped at 30 by 0028 | Phase 2 |
 
