@@ -7,11 +7,8 @@ name: Rate-limit identity probe (staging, read-only traffic)
 # anonymous visitor would add. Nothing here touches production.
 
 on:
+  # Manual only (changed 2026-12-09): it sends test traffic to the staging project (counters only). Run it only with the owner's approval.
   workflow_dispatch:
-  push:
-    branches: [stage7-implementation-2026-11-13]
-    paths:
-      - '.github/workflows/rate-limit-identity-probe.yml'
 
 permissions:
   contents: read

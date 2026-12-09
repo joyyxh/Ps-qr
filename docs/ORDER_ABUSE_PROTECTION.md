@@ -2,6 +2,7 @@
 
 > **STATUS 2026-12-08: PROPOSAL ONLY. Not applied, not deployed, not active anywhere.** Nothing below changes behaviour until
 > you approve the exact numbers (section 4) and each hosted step separately. Source: `supabase/proposals/0026_order_flood_protection_PROPOSAL.sql`.
+> **Recommended form: the shop-only variant** `supabase/proposals/0026_shop_only_PROPOSAL.sql` (per-shop caps only, `request_client_key` and `track_order` untouched, no forwarded header trusted; tests FL16-FL22). The full proposal below, with the per-address layer, stays **off** until the staging probe proves the address assumption. Plain-language summary and the decision sheet: `docs/OWNER_DECISIONS.md` section C.
 > Rollback: `supabase/proposals/rollback_0026_PROPOSAL.sql`. Tests: `supabase/tests/flood/run_flood.sh` (15 checks, PG16 local and PG17 CI).
 
 ## 1. The order flow and where it can be abused
@@ -74,7 +75,7 @@ select count(*), min(window_start) from public.rate_limits;
 ```
 Also watch Supabase API logs for SQLSTATE 54000 responses on `place_order`/`quote_order`, and customer reports of the "very high number of requests" message.
 Alert threshold suggestion: any shop at its limit twice in a day, or `at_limit` address buckets above 5.
-Check that `purge_old_rate_limits` is scheduled (see PRODUCTION_APPROVAL: cleanup schedule is an open owner item).
+`purge_old_rate_limits()` runs only inside the `cleanup-files` job, which is **deliberately switched off** (retention decision pending, `docs/OWNER_DECISIONS.md` E2), so old counters are not purged. With the shop-only variant the number of counters stays small (one per shop per limit), so this is not urgent; with the per-address layer the table would also grow by one row per visitor per window.
 
 ## 7. Rollback
 Immediate, data-safe: run `supabase/proposals/rollback_0026_PROPOSAL.sql` (restores the four functions exactly as captured from the hosted chain through 0025 and drops `_flood_guard`).

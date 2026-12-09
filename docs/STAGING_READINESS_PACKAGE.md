@@ -22,7 +22,7 @@ Disclosure: the workflow `staging-owner-smoke` was push-triggered on `web/**`, s
 | S6 | seed one legacy test owner, issue and use a claim code | S1 to S5 | **D** | delete seeded rows |
 | S6b | `0027` print eligibility | 0001-0010, 0018, 0025; **needs your D1-D5 answers** (`docs/DECISIONS_0027.md`) | S | `rollback_0027.sql` |
 | S6c | `0028` 30-shop cap | `public.shops` only; apply after all test shops exist | S | `rollback_0028.sql` |
-| S7 | `0026` proposal (**only with your approved numbers**, `docs/ORDER_ABUSE_PROTECTION.md`) | 0010, 0025 | S | `supabase/proposals/rollback_0026_PROPOSAL.sql` |
+| S7 | **Shop-only** order limits `supabase/proposals/0026_shop_only_PROPOSAL.sql` (**only with your approved numbers**, `docs/OWNER_DECISIONS.md` C1, C2). The full proposal with the per-address layer stays **off** until the probe (S9) proves the address assumption | 0010, 0025 | S | `supabase/proposals/rollback_0026_PROPOSAL.sql` (same script for both) |
 | S8 | deploy `upload-file` with the forwarded-header fix | none | S | redeploy previous version |
 | S9 | identity probes (section 8) | S7, S8 | D (counters; uploads for the upload probe) | purge after a day |
 | S10 | smoke tests (sections 5 to 7) | all above | **D** | cleanup (section 10) |
@@ -77,7 +77,8 @@ After S7, run `.github/workflows/rate-limit-identity-probe.yml` (spoofed headers
 Create `evidence/staging-<date>/` (outside the repository, or in a private branch; no personal data) holding for every step: the step id, the repository commit SHA, the approval you gave (message and time), the before and after outputs of section 2, their `sha256sum`, the test output, and any screenshot. Summarise pass/fail per step in one table. Do not paste keys or passwords. I can assemble the table if you attach the outputs.
 
 ## 10. Failure recovery and test-data cleanup
-Rollback table in section 1; stop at the first difference; never repeat a step that may have half-applied. Test data created in [D] steps is labelled by the QA shop and the seeded test owner; cleanup is a delete of those rows by id, run by you or approved by you in advance. Customer files expire by retention; the cleanup job needs the repository secrets `QRQUICK_CLEANUP_URL` and `CLEANUP_SECRET` (currently unset: the scheduled run on `main` fails daily for that reason).
+Rollback table in section 1 and the exact procedures in section 12; stop at the first difference; never repeat a step that may have half-applied. Test data created in [D] steps is labelled by the QA shop and the seeded test owner; cleanup is a delete of those rows by id, run by you or approved by you in advance (see the incident record `docs/INCIDENT_2026-12-06_STAGING_ORDER.md` for the exact dependency order of an order delete: event, then order, then file row, plus the storage object through the storage API).
+**Customer-file cleanup stays OFF.** It was switched off on purpose (2026-11-14) until legal item 9 (retention) is decided. Do **not** add the repository secrets `QRQUICK_CLEANUP_URL` and `CLEANUP_SECRET`: with them set, a manual run deletes expired customer files. The daily red `cleanup-files` runs come from the old scheduled copy on `main`, not from this branch. Staging test files therefore stay in storage until you approve a one-off cleanup (`docs/OWNER_DECISIONS.md` E2).
 
 ## 11. Approvals I need from you (nothing proceeds without them)
 1. Backup taken and checksummed (step 0), by you.
@@ -86,3 +87,36 @@ Rollback table in section 1; stop at the first difference; never repeat a step t
 4. D1 to D5 answers (`docs/DECISIONS_0027.md`) before S6b.
 5. The four rate-limit numbers (`docs/ORDER_ABUSE_PROTECTION.md`) before S7, and whether to ship per-address now or after the probe.
 6. Confirmation that 30 is the right pilot cap before S6c.
+
+## 12. Exact apply and rollback procedure for every migration
+
+**How to apply (the only method):** Supabase `apply_migration` with the file's exact bytes and the name in the table. **Never `supabase db push`** (the ledger names differ from the repository file names, so it could misread them: `owner_catch_up/RUNBOOK.md` R11).
+Name rule: the file name without its number and `.sql`. Before applying, run `sha256sum` on the file and compare with the hash below; stop on any difference. The migration files contain no BEGIN/COMMIT of their own. Whether `apply_migration` wraps a file in one transaction is **not confirmed** for this tool (`owner_catch_up/RUNBOOK.md` G4), so a file that stops part-way may leave partial objects: the recovery is RUNBOOK section 6 (read the state, compare with the baseline, roll back the partial objects, re-apply). The rollback files each run in their own BEGIN/COMMIT. Apply one file, then section 2 and the expected roll-up, then the next.
+After each apply run `supabase/deploy/approval/verify_after_step.sql` (read-only: row counts and digests must equal the baseline) and compare the schema roll-up with the matching block of `EXPECTED_ROLLUPS.txt` using `compare_fingerprint.py`.
+
+| Step | File (sha256 prefix, full hashes in the listed file) | Ledger name | Hash list | Kind | Rollback file (sha256 prefix) | Rollback notes |
+|---|---|---|---|---|---|---|
+| S1a | `0015_licence_foundation.sql` `3dd8a938…` | `licence_foundation` | `approval/MIGRATIONS.sha256` | schema | `full_chain/rollback_0015_0017.sql` `0ebdeaf1…` | Also: restore from the Step 0 backup. Ledger-aware v5 template exists and is tested (42 cases, PG16/PG17) but is **not approved** |
+| S1b | `0016_licence_admin_rpcs.sql` `644cfc68…` | `licence_admin_rpcs` | same | schema | same script (undoes 0017, 0016, 0015 together) | as above |
+| S1c | `0017_licence_admin_read_rpcs.sql` `d9dce7ec…` | `licence_admin_read_rpcs` | same | schema | same | as above |
+| S2 | `0023_owner_write_policies_and_indexes.sql` `d522dc74…` | `owner_write_policies_and_indexes` | same | schema | `full_chain/rollback_0023_0025.sql` `da9702cd…` | One script undoes 0025, 0024, 0023 together |
+| S3 | `0024_owner_legacy_claim.sql` `8e3a247d…` | `owner_legacy_claim` | same | schema | same | **Export `owner_claim_audit` first**: the rollback drops it |
+| S4 | `0025_security_hardening.sql` `c52c5944…` | `security_hardening` | same | schema | same | |
+| S6b | `0027_print_eligibility.sql` `b7977a9c…1919` | `print_eligibility` | `approval/MIGRATIONS_0027_NOT_APPROVED.sha256` | schema (changes no row) | `full_chain/rollback_0027.sql` `c214bbe5…982f` | Restores the previous functions and triggers exactly (tested apply, rollback, re-apply on PG16 and PG17) |
+| S6c | `0028_pilot_shop_cap.sql` `faf3976f…` | `pilot_shop_cap` | `approval/0028_pilot_shop_cap_APPROVAL.md` | schema (changes no row) | `full_chain/rollback_0028.sql` `0e4997d2…` | Drops the trigger and two functions |
+| S7 | `proposals/0026_shop_only_PROPOSAL.sql` `b333ea02…` | `order_shop_limits` (my proposed name; you may choose another) | this document | schema | `proposals/rollback_0026_PROPOSAL.sql` `cc46056a…` | Restores place_order x2, quote_order and request_client_key exactly (captured from the hosted chain through 0025); drops `_flood_guard`. Tested exact-restore PG16/PG17 |
+| (not now) | `proposals/0026_order_flood_protection_PROPOSAL.sql` `6618950c…` | n/a | n/a | n/a | same rollback | **Per-address layer: disabled until the S9 probe passes** |
+
+**How to run a rollback:** open the rollback file, check its hash, run it as one statement list in the SQL editor (or `execute_sql`) of the same project, then run section 2 and compare the roll-up with the *previous* step's block. The scripts refuse or change nothing outside their own objects.
+**Ledger caveat (important):** rollback scripts undo the schema, **not** the ledger row that `apply_migration` wrote (`owner_catch_up/RUNBOOK.md` 6.3). After a rollback the ledger would still list the migration, which is misleading. A ledger-clean undo is a ledger-aware procedure that is tested only for S1 (v5 template) and **approved for nothing**. On staging, a ledger-clean rollback of any step therefore means **restoring the Step 0 backup** (test data only), or accepting a documented stale ledger row that you approve in writing. I will not edit the ledger by hand.
+
+## 13. Free-plan backup limitation, stated plainly
+The staging project is on the Supabase **free plan, which has no platform backups and no point-in-time recovery**. If a step damages data, there is nothing to restore unless you make a copy first. Therefore:
+1. Before S1 you create a full logical copy yourself (`pg_dump -Fc` of the `public` and `auth` schemas, using the database password from the dashboard, which I do not have), record its time and sha256, and keep it outside the project. The helper `supabase/deploy/owner_catch_up/backup_and_verify.sh` is the written procedure.
+2. You **restore it once into a scratch project** and confirm the row counts and digests match; an untested backup is not accepted as a backup.
+3. Storage objects (customer files, shop assets, QR images) are **not** in a database dump; for staging they are test files and are not backed up. Production needs a separate decision.
+4. Without steps 1-2 no [S] or [D] step should start. A paid plan would add automatic backups; that is your decision, not a requirement of this plan.
+
+## 14. Staging workflows are manual-only
+`staging-owner-smoke`, `owner-auth-staging` and `rate-limit-identity-probe` start only from "Run workflow" (`workflow_dispatch`); `cleanup-files` too. A test (`web/tests/workflow-safety.test.js`, run on every push by the unit-test workflow) fails if any of the four gets a push or pull-request trigger, or if a push-triggered workflow starts calling the staging APIs.
+Push-triggered builds (`android-apk`, `desktop-*`, `windows-installer-*`) only embed the staging address and publishable key in the packages; they send no requests to it. `apk-release.yml` publishes a GitHub pre-release and starts only from a change to `.github/apk-release-request.txt`; it was not touched and needs the release keystore secret to sign.

@@ -9,7 +9,7 @@ HOST="${1:?host}"; PORT="${2:?port}"
 case "$HOST" in 127.0.0.1|localhost|/*) ;; *) echo "refusing: local host or socket only" >&2; exit 2;; esac
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../../.." && pwd)"
 export PGHOST="$HOST" PGPORT="$PORT" PGUSER=postgres
-P="$ROOT/supabase/proposals/0026_order_flood_protection_PROPOSAL.sql"; RB="$ROOT/supabase/proposals/rollback_0026_PROPOSAL.sql"
+P="$ROOT/supabase/proposals/0026_order_flood_protection_PROPOSAL.sql"; PS="$ROOT/supabase/proposals/0026_shop_only_PROPOSAL.sql"; RB="$ROOT/supabase/proposals/rollback_0026_PROPOSAL.sql"
 W="$(mktemp -d)"; TPL="flood_tpl_$$"; DB="flood_run_$$"; PASS=0; FAIL=0
 trap 'psql -X -Atq -d postgres -c "drop database if exists $DB" -c "drop database if exists $TPL" >/dev/null 2>&1; rm -rf "$W"' EXIT
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }; bad(){ echo "FAIL  $1   [$2]"; FAIL=$((FAIL+1)); }
@@ -74,4 +74,18 @@ check "FL11 rollback script runs" 0 "$rc"; check "FL12 rollback restores the exa
 [ "$BEFORE" != "$AFTERP" ] && ok "FL13 the proposal really changes the schema (the equality above is not vacuous)" || bad FL13 "no change"
 psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f "$P" >/dev/null 2>&1; check "FL14 the proposal re-applies after a rollback to the same state" "$AFTERP" "$(fp)"
 psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f "$RB" >/dev/null 2>&1; check "FL15 rollback is repeatable" "$BEFORE" "$(fp)"
+echo "-- shop-only variant (no forwarded-address layer, request_client_key untouched)"
+fresh; KEYDEF_BEFORE=$(psql -X -d "$DB" -Atc "select md5(pg_get_functiondef('public.request_client_key()'::regprocedure))")
+BEFORE2=$(fp); psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f "$PS" >/dev/null; AFTERS=$(fp)
+check "FL16 the shop-only variant leaves request_client_key (and so track_order keying) exactly as it was" "$KEYDEF_BEFORE" "$(psql -X -d "$DB" -Atc "select md5(pg_get_functiondef('public.request_client_key()'::regprocedure))")"
+storm "select public._flood_guard('order','$SLUG',null,null,10,3600)" so 25 distinct
+check "FL17 shop-only: exactly the shop limit passes under 25 simultaneous attempts from 25 addresses" "10/15" "$(passed)/$(refused_shop)"
+check "FL18 shop-only: no per-address counter is ever created, whatever headers are sent" 0 "$(psql -X -d "$DB" -Atc "select count(*) from public.rate_limits where key like 'order:%'")"
+fresh; psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f "$PS" >/dev/null
+storm "select public._flood_guard('order','$SLUG',null,null,1000,3600)" so2 15 samelast
+check "FL19 shop-only: 15 attempts from one address are not limited by address (all pass while the shop is under its cap)" 15 "$(passed)"
+fresh; BEFORE3=$(fp); psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f "$PS" >/dev/null; AFTER3=$(fp); psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f "$RB" >/dev/null 2>&1
+check "FL20 the same rollback script restores the exact pre-0026 schema after the shop-only variant" "$BEFORE3" "$(fp)"
+[ "$BEFORE3" != "$AFTER3" ] && ok "FL21 the variant really changes the schema (FL20 is not vacuous)" || bad FL21 "no change"
+grep -q "null, null, 200, 3600" "$PS" && grep -q "null, null, 600, 60" "$PS" && ok "FL22 the variant carries the documented per-shop numbers (200 per hour, 600 per minute)" || bad FL22 "numbers changed"
 echo "== order flood proposal tests: $PASS passed, $FAIL failed"; [ "$FAIL" -eq 0 ]

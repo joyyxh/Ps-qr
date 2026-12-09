@@ -36,4 +36,4 @@ that is the one assumption the probe must disprove before approval. Owner decisi
 ## Owner decision needed (kept separate, nothing activated)
 1. Approve, change, or reject the 0026 numbers (per-shop 200/h; per-address 60/h or 120/h or none; quote 120/min per address, 600/min per shop). Recommendation: ship the per-shop layer; ship the per-address layer only if the staging probe proves the identity and the owner accepts the shared-Wi-Fi effect.
 2. Approve a staging probe for the `upload-file` identity before that function is deployed.
-3. Schedule `cleanup-files` on production (removes expired customer files and old rate-limit rows).
+3. `cleanup-files` stays **off** by design until a retention policy is approved (legal item 9); do not add its secrets. Decision E2 in `docs/OWNER_DECISIONS.md`.
