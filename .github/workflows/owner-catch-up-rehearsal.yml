@@ -88,6 +88,30 @@ jobs:
       - name: S1 ledger-aware rollback kit on PostgreSQL 17 (42 cases, throwaway databases only)
         run: supabase/tests/rollback_s1/run_rollback_s1.sh 127.0.0.1 5432
 
+      - name: Backup-restore fingerprint test on PostgreSQL 17 (schema, data and ledger, 17 checks)
+        run: supabase/tests/restore/run_restore_fingerprint.sh 127.0.0.1 5432
+
+      - name: Install the PostgreSQL 17 server binaries (PGDG) for a private cluster, without creating a system cluster
+        run: |
+          sudo mkdir -p /etc/postgresql-common
+          echo "create_main_cluster = false" | sudo tee /etc/postgresql-common/createcluster.conf
+          sudo apt-get install -y postgresql-17
+          /usr/lib/postgresql/17/bin/postgres --version
+
+      - name: S1 OID-collision cases on PostgreSQL 17 (private cluster owned by the job, pg_resetwal; 4 cases)
+        run: |
+          set -euo pipefail
+          export PGBIN=/usr/lib/postgresql/17/bin PGDATA="$RUNNER_TEMP/pg17-collision" SOCK="$RUNNER_TEMP/pg17-sock"
+          mkdir -p "$SOCK"
+          "$PGBIN/initdb" -U postgres -A trust -D "$PGDATA" >/dev/null
+          export START_CMD="$PGBIN/pg_ctl -D $PGDATA -o \"-c unix_socket_directories=$SOCK -c listen_addresses='' -p 55433\" -l $RUNNER_TEMP/pg17-collision.log -w start"
+          bash -c "$START_CMD" >/dev/null
+          export PGPASSWORD=""
+          RUN_AS_SELF=1 supabase/tests/rollback_s1/collision_local.sh "$SOCK" 55433 | tee "$RUNNER_TEMP/collision.out"
+          grep -q '^server: 17\.' "$RUNNER_TEMP/collision.out"
+          grep -q '== collision tests: 4 passed, 0 failed' "$RUNNER_TEMP/collision.out"
+          "$PGBIN/pg_ctl" -D "$PGDATA" stop -m fast >/dev/null || true
+
       - name: Upload the rehearsal snapshots and logs
         if: always()
         uses: actions/upload-artifact@v4

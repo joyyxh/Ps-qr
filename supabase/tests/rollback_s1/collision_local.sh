@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# LOCAL ONLY, NOT RUN IN CI. Needs a throwaway PostgreSQL cluster YOU OWN and can stop (it rewrites the OID counter with
-# pg_resetwal). usage: PGDATA=<dir> PGBIN=<bin dir> START_CMD='<command that starts the cluster>' collision_local.sh <socket-dir> <port>
+# THROWAWAY CLUSTER ONLY. Needs a PostgreSQL cluster YOU OWN and can stop (it rewrites the OID counter with pg_resetwal).
+# Run in CI on PostgreSQL 17 by owner-catch-up-rehearsal.yml (a private cluster the job creates with initdb; never the service container).
+# usage: PGDATA=<dir> PGBIN=<bin dir> START_CMD='<command that starts the cluster>' [RUN_AS_SELF=1] collision_local.sh <socket-dir> <port>
+# RUN_AS_SELF=1: the cluster belongs to the current user (CI); otherwise pg_ctl and pg_resetwal run as the postgres OS user (local).
 # Proves Guard D pairs every OID with its catalog: (C01) an external policy whose pg_policy oid equals an S1 function's
 # pg_proc oid must still be refused; (C02) an external function whose pg_proc oid equals an S1 table's pg_class oid, with an
 # external view on it, must NOT block the rollback (no false refusal) and the external objects must survive.
 set -uo pipefail
+echo "server: $(psql -X -Atq -h "${1:?socket dir}" -p "${2:?port}" -U postgres -d postgres -c 'show server_version' 2>&1)"
 HOST="${1:?socket dir}"; PORT="${2:?port}"; : "${PGDATA:?}" "${PGBIN:?}" "${START_CMD:?}"
 case "$HOST" in 127.0.0.1|localhost|/*) ;; *) echo "refusing: local only" >&2; exit 2;; esac
 HERE="$(cd "$(dirname "$0")" && pwd)"; export PGHOST="$HOST" PGPORT="$PORT" PGUSER=postgres
@@ -12,7 +15,8 @@ W="$(mktemp -d)"; PASS=0; FAIL=0
 python3 -I "$HERE/fill_template.py" postgres "$W/w.sql"
 fp() { pg_dump --no-owner -d "$1" | grep -v '^\\\(un\)\?restrict' | md5sum | cut -c1-10; }
 run() { psql -X -d "$1" -v ON_ERROR_STOP=1 -f "$W/w.sql" 2>&1 | grep -E "ERROR|DETAIL" | cut -c1-200 | head -2 | tr '\n' ' '; }
-setoid() { su postgres -c "$PGBIN/pg_ctl -D $PGDATA stop -m fast" >/dev/null 2>&1; su postgres -c "$PGBIN/pg_resetwal -o $1 -D $PGDATA" >/dev/null 2>&1 || echo "resetwal failed" >&2; bash -c "$START_CMD" >/dev/null 2>&1; sleep 2; }
+asdb() { if [ "${RUN_AS_SELF:-0}" = 1 ]; then bash -c "$1"; else su postgres -c "$1"; fi; }
+setoid() { asdb "$PGBIN/pg_ctl -D $PGDATA stop -m fast" >/dev/null 2>&1; asdb "$PGBIN/pg_resetwal -o $1 -D $PGDATA" >/dev/null 2>&1 || echo "resetwal failed" >&2; bash -c "$START_CMD" >/dev/null 2>&1; sleep 2; }
 iso() { { echo "begin;"; sed -n '/^-- The approved S1 object set/,/^-- Guard E (/p' "$W/w.sql" | sed '$d'; echo "select 'GUARD_D_PASSED';"; echo "rollback;"; } > "$W/iso.sql"
   psql -X -d "$1" -v ON_ERROR_STOP=1 -At -f "$W/iso.sql" 2>&1 | grep -E "GUARD_D_PASSED|ERROR" | head -1; }
 chk() { if [ "$2" = ok ]; then echo "PASS  $1"; PASS=$((PASS+1)); else echo "FAIL  $1  [$3]"; FAIL=$((FAIL+1)); fi; }
