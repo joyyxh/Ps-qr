@@ -7,7 +7,7 @@ touches staging or production, and the template itself is not approved to run on
 | File | Purpose |
 |---|---|
 | `run_rollback_s1.sh <host> <port>` | 42 cases. Needs a superuser, `psql` and `pg_dump` of the server's major version. Run by CI on PostgreSQL 17 and locally on 16. |
-| `collision_local.sh` | 4 cases for OID collisions across catalogs. Needs a cluster you own (uses `pg_resetwal`). Local only. |
+| `collision_local.sh` | 4 cases for OID collisions across catalogs. Needs a cluster you own (uses `pg_resetwal`). Run locally on PG16 (as the postgres OS user) and in CI on PostgreSQL 17 (`RUN_AS_SELF=1`, private `initdb` cluster; see `owner-catch-up-rehearsal.yml`). Never against the CI service container or a hosted database. |
 | `build_db.sh` | Builds a database in the staging "before S1" state (shims, 0001–0010, 0018–0022, the real staging ledger of 2026-12-06) and optionally applies 0015/0016/0017 with or without ledger rows. |
 | `fill_template.py` | Fills the template placeholders (expected role, exact baseline ledger rows, count, SHA-256, the three S1 ledger pairs). For a real run the baseline must be re-read read-only from the target ledger immediately before. |
 | `ledger_baseline.csv` | The 16-row staging ledger used as the test baseline. |

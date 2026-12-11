@@ -120,3 +120,14 @@ The staging project is on the Supabase **free plan, which has no platform backup
 ## 14. Staging workflows are manual-only
 `staging-owner-smoke`, `owner-auth-staging` and `rate-limit-identity-probe` start only from "Run workflow" (`workflow_dispatch`); `cleanup-files` too. A test (`web/tests/workflow-safety.test.js`, run on every push by the unit-test workflow) fails if any of the four gets a push or pull-request trigger, or if a push-triggered workflow starts calling the staging APIs.
 Push-triggered builds (`android-apk`, `desktop-*`, `windows-installer-*`) only embed the staging address and publishable key in the packages; they send no requests to it. `apk-release.yml` publishes a GitHub pre-release and starts only from a change to `.github/apk-release-request.txt`; it was not touched and needs the release keystore secret to sign.
+
+
+## 15. Update 2026-12-10: what an ordinary push can and cannot do to staging
+
+Checked workflow by workflow (every `.github/workflows/*.yml`, trigger and what it sends):
+
+- **Manual-only** (`workflow_dispatch` only; a regression test fails if a `push` trigger comes back): `staging-owner-smoke`, `owner-auth-staging`, `rate-limit-identity-probe`, `cleanup-files`.
+- **Release publisher:** `apk-release.yml` starts only from a push to its one request file, `.github/apk-release-request.txt`.
+- **Push-triggered workflows that carry the staging address** (`android-apk`, `desktop-owner-app`, `pages`, `windows-installer-*`) contain it only as build configuration; none calls a data endpoint (tested).
+- **Found and fixed:** the desktop smoke test (`desktop/tests/smoke.cjs`) used to submit a made-up sign-in to the real staging `owner-auth` function on every desktop push, about four times per run. That function records a rate-limit counter through `consume_rate_limit`, so staging received small automatic writes (counter rows only; no owners, shops, orders or files). Since commit 6c815fd the smoke answers that request locally, blocks anything else bound for the hosted project and fails if a request escapes; `web/tests/workflow-safety.test.js` fails if a push-run test submits the sign-in form without such a shield (checked by removing the shield). The counter rows already written are harmless and expire; I have not touched them.
+- **PostgreSQL 17 evidence added to CI:** the backup-restore fingerprint test (`supabase/tests/restore/run_restore_fingerprint.sh`: restored schema, row digests, whole-database data hash and the 16-row ledger all equal the pre-change state; a second restore gives the same result; the source is untouched; S1 and its ledger-aware rollback work on the restored copy) and the four S1 OID-collision cases (`collision_local.sh` on a private PG17 cluster created by the job). The free-plan consequence is unchanged: no platform backups exist, so Step 0 is your manual `pg_dump -Fc`, restored once into a scratch database before anything is applied.

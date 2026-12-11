@@ -3,6 +3,18 @@
 Written 2026-12-09 for the owner. Nothing here is approved, applied or switched on. Each choice below has a **recommended default**; if you agree with all of them, answer
 "accept all recommended" and list only the ones you want to change. **Approvals for staging steps are separate** (section F) and are not implied by any answer here.
 
+## Read this first: what is my call, and what is just engineering
+
+**Engineering recommendations: things I have done or will do. You do not need to decide anything here.**
+
+- Keep the **MSI as the only recommended Windows installer**. The old NSIS installer crashes on first install on about half of fresh test machines (4 of 8 measured on 2026-12-10, 20 of 48 earlier); the MSI crashed on 0 of 16 and the newer NSIS 3.11 on 0 of 32. Retrying on the same machine does not help (all 5 retries crashed once). Details: `docs/WINDOWS_INSTALLER.md`.
+- Use **shop-only rate limits** (C1, C2) and keep the per-address limits (C3, C4) switched off until the forwarded-address check has been run on staging (E6).
+- Keep **automatic deletion of customer files off** (E2) until a retention period is decided.
+- Every restore claim is now tested: a backup restored into a new database returns exactly the same schema, data and migration ledger (17 checks on PostgreSQL 16 and 17). Rolling back a migration undoes the schema but does **not** remove its ledger row; on staging the ledger-clean way back is restoring your manual backup. (`docs/STAGING_READINESS_PACKAGE.md`.)
+- Test workflows that create data are manual-only. A desktop test that used to send a fake sign-in to staging on every push now answers it locally (found and fixed 2026-12-10; it wrote only a rate-limit counter row, no owners, shops or orders).
+
+**Decisions that need your explicit approval** are everything in the quick sheet below (A1 to E6) and every staging step in section F. Answering the sheet never counts as approving a staging step.
+
 ## Quick sheet (fill in the last column)
 
 | ID | Decision | My recommendation | Your answer |
@@ -24,6 +36,9 @@ Written 2026-12-09 for the owner. Nothing here is approved, applied or switched 
 | E2 | Automatic deletion of expired customer files | Keep it OFF; do not add the two secrets; decide retention (legal item 9) first | |
 | E3 | Android release key and Windows signing certificate | You provide them | |
 | E4 | Real devices and a printer for testing | You provide them | |
+| E5 | Ship the old NSIS Windows installer at all? | No: MSI only (add NSIS 3.11 later only if a shop asks for a folder choice) | |
+| E6 | Run the forwarded-address check on staging (step S9: sends a few test requests, creates a few counters and no accounts) | Approve it, then decide C3/C4 and the upload-function fix from the result | |
+| E7 | Optional per-shop upload limit (same as C5, needs E6 first) | Decide after E6; I will not build it unasked | |
 
 ---
 
@@ -124,6 +139,10 @@ It never printed, sent nothing, created no owner. Choose: **leave it** (recommen
 The failing daily "cleanup" runs on GitHub come from the old copy of the workflow still on `main` (it has no secrets, so it fails harmlessly each day); this branch's version has no schedule. **Do not add the two secrets**: with them set, a run deletes customer files.
 Recommended order: (1) decide retention (legal item 9); (2) then approve a one-time staging test of the cleanup; (3) then production. Until then the red runs on `main` are noise; they stop once this branch replaces `main`'s copy, or you can disable that workflow in GitHub's Actions settings (your action).
 A side effect: old rate-limit counters are also purged by that job; with the shop-only limits (C1, C2) the number of counters stays small, so this is not urgent.
+
+**E5. Which Windows installer.** The MSI is Windows' own installer: no folder choice and no automatic updates, which this product does not use today. The old NSIS installer (the one electron-builder ships) has a 2018 component that crashes on first install on roughly half of fresh machines. NSIS 3.11 passed every test so far but is a third-party download we would have to carry (pinned by checksum in the test workflow). Recommendation: ship the signed MSI only.
+
+**E6. The forwarded-address question.** Per-address limits, the lookup limit on order tracking and the upload function's own limit all rely on one assumption: that the last address in the platform's `X-Forwarded-For` header is the real visitor and cannot be faked. I have **not** proven it. Step S9 sends a few requests from a spoofing test client to staging and reads what the function sees. Until it passes, C3 and C4 stay off and nothing else depends on it.
 
 **E3. Signing.** Android release key (a permanent key you own; I will never create one just to make a build pass) and a Windows code-signing certificate. Without them only unsigned TEST builds exist and Windows is not release-ready.
 

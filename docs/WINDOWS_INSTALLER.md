@@ -57,3 +57,31 @@ uninstall and check the program and the entry are gone. **MSI 3 of 3 passed; NSI
 **Windows is not release-ready.** Still required before anyone calls it so: (1) a code-signing certificate and a signed MSI that
 passes the signature check in the workflow, and (2) the physical Windows 11 acceptance test with that signed MSI
 (`PHYSICAL_ACCEPTANCE.md` section F). CI runners are not the user's hardware, and an unsigned MSI shows a SmartScreen warning.
+
+
+## Update 2026-12-10: re-measurement, failure signature and what was changed
+
+**The failed push run.** Run 48302182125 (commit 65b75e4, runner image `windows-2025-vs2026` 20261129.326.1): the NSIS 3.0.4.1 setup crashed
+on all five attempts, 15 seconds apart, on the same virtual machine, each time with exit `-1073741819`, faulting module `System.dll`
+(timestamp 0x5c157efa, December 2018), exception `0xc0000005`, fault offset `0x1581`. The manual re-run of the same commit (48303614518) was
+on a different virtual machine and passed on attempt 1. Reading: the fault depends on the machine, not on the installer file or on timing,
+so retrying on the same machine can fail every time. The retry in `desktop-owner-app.yml` stays (it often helps: a later push run needed 3
+attempts after 2 known crashes) but it is a mitigation for a retired installer, not a cure, and a red run from this signature is a known fault, not a QRquick regression.
+
+**Fresh measurement** (`windows-installer-options.yml`, run 48489870260, one fresh runner per sample, image `windows-latest` as of 2026-12-10):
+
+| Variant | Samples | First silent install crashed |
+|---|---|---|
+| NSIS 3.0.4.1 (shipped by electron-builder) | 8 | **4 (50%)**, all with the same System.dll offset 0x1581 |
+| NSIS 3.11 | 8 | 0 |
+| MSI | 8 | 0 |
+
+Cumulative with the 2026-11 runs: NSIS 3.0.4.1 24 of 56; NSIS 3.11 0 of 32; MSI 0 of 56.
+
+**Root cause.** Not found at code level: the fault is inside the 2018 `System` plug-in of the NSIS 3.0.4.1 stub and appears only on some machines.
+I did not debug a crash dump. Replacing the stub (3.11) removes it in every sample so far; the MSI never uses it.
+
+**What I changed:** (1) the NSIS 3.11 archive used by `windows-installer-lifecycle.yml` is now pinned to SHA-256
+`C7D27F780DDB6CFFB4730138CD1591E841F4B7EDB155856901CDF5F214394FA1` (the archive that passed run 48302347525) and the job fails on any other bytes;
+(2) repeated lifecycle runs on the final candidate (see `FINAL_HANDOVER.md`). **Not changed, deliberately:** the NSIS 3.0.4.1 test step still fails when
+all five attempts crash. Making it pass or non-blocking would hide a real fault. The MSI install, smoke test and uninstall remain the hard Windows gate. Recommendation: ship the signed MSI only (`OWNER_DECISIONS.md` E5).
