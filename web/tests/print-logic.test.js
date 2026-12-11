@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agentStatusLabel,
+  autoPrintSummary,
   canSendToPrint,
   itemsToSend,
   latestJobsByItem,
@@ -10,9 +11,11 @@ import {
   printFailureText,
   printingNotice,
   printJobLabel,
+  refundedAfterPrintingNotice,
   retryOptions,
 } from '../src/logic.js';
 import { createOwnerApi } from '../src/owner-api.js';
+import { readFileSync } from 'node:fs';
 
 const config = { supabaseUrl: 'https://example-project.supabase.co/', publishableKey: 'sb_publishable_TEST' };
 const signedIn = {
@@ -165,4 +168,44 @@ test('the order list asks for the order item id, which the print lines need', as
   const api = createOwnerApi({ config, auth: signedIn, fetchImpl });
   await api.listOrders('shop-1');
   assert.match(calls[0].url, /order_items\(id,service_name/);
+});
+
+test('automatic sending text says the switch saves the press, not the approval', () => {
+  const on = autoPrintSummary(true);
+  assert.match(on, /^On\./);
+  assert.match(on, /approved, paid order/);
+  assert.match(on, /still need Send to printer/);
+  const off = autoPrintSummary(false);
+  assert.equal(off, 'Off. Press Send to printer for each approved, paid order.');
+  // A missing value is treated as off, never as on.
+  assert.equal(autoPrintSummary(undefined), off);
+  assert.equal(autoPrintSummary(null), off);
+});
+
+test('a cancelled job has plain wording, no Print again button, and never claims anything printed', () => {
+  assert.equal(printJobLabel('cancelled'), 'Not printed: order refunded or stopped');
+  assert.match(printFailureText({ status: 'cancelled' }), /Nothing was printed/);
+  assert.equal(retryOptions({ status: 'cancelled' }), null);
+});
+
+test('every job status the database allows (migration 0027) has a label', () => {
+  const sql = readFileSync(new URL('../../supabase/migrations/0027_print_eligibility.sql', import.meta.url), 'utf8');
+  const match = sql.match(/print_jobs_status_check\s+check \(status in \(([^)]*)\)\)/);
+  assert.ok(match, 'the status list is in 0027');
+  const statuses = match[1].split(',').map((x) => x.trim().replace(/'/g, ''));
+  assert.ok(statuses.includes('cancelled'));
+  for (const status of statuses) assert.notEqual(printJobLabel(status), status, `${status} needs a label`);
+});
+
+test('a refund after a job reached the printer is flagged; waiting or cancelled jobs are not', () => {
+  const refunded = { id: 'o1', payment_status: 'refunded' };
+  for (const status of ['printing', 'sent', 'needs_check']) {
+    assert.match(refundedAfterPrintingNotice(refunded, [{ order_id: 'o1', status }]), /may already have printed/);
+  }
+  for (const status of ['queued', 'claimed', 'cancelled', 'failed']) {
+    assert.equal(refundedAfterPrintingNotice(refunded, [{ order_id: 'o1', status }]), '');
+  }
+  assert.equal(refundedAfterPrintingNotice({ id: 'o1', payment_status: 'paid' }, [{ order_id: 'o1', status: 'printing' }]), '');
+  assert.equal(refundedAfterPrintingNotice(refunded, [{ order_id: 'other', status: 'printing' }]), '');
+  assert.equal(refundedAfterPrintingNotice(refunded, undefined), '');
 });

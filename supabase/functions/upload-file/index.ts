@@ -18,6 +18,7 @@ import {
   parseShopSlug,
   readBodyLimited,
   UploadError,
+  uploadClientKey,
 } from "./checks.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -101,8 +102,9 @@ async function removeObject(path: string): Promise<void> {
 
 // Anonymous uploads: at most 30 files per connection in 10 minutes. Fails closed.
 async function uploadAllowed(req: Request): Promise<boolean> {
-  const forwarded = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
-  const ip = forwarded || req.headers.get("cf-connecting-ip") || "unknown";
+  // Only the address the platform appended (the LAST X-Forwarded-For entry) is trusted. Client-written headers
+  // (the first entry, CF-Connecting-IP, X-Real-IP) are ignored. See uploadClientKey() and docs/RATE_LIMITS.md.
+  const ip = uploadClientKey(req.headers);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
   const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/consume_rate_limit`, {

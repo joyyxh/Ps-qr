@@ -1,0 +1,48 @@
+S01	rollback s1a ledger=yes	rolls back to START, ledger = baseline	removed 1 S1 ledger row 	YES (= START)
+S02	rollback s1a ledger=no	rolls back to START, ledger = baseline	removed 0 S1 ledger row 	YES (= START)
+S03	rollback s1b ledger=yes	rolls back to START, ledger = baseline	removed 2 S1 ledger row 	YES (= START)
+S04	rollback s1b ledger=no	rolls back to START, ledger = baseline	removed 0 S1 ledger row 	YES (= START)
+S05	rollback s1c ledger=yes	rolls back to START, ledger = baseline	removed 3 S1 ledger row 	YES (= START)
+S06	rollback s1c ledger=no	rolls back to START, ledger = baseline	removed 0 S1 ledger row 	YES (= START)
+S07	repeat on rolled-back DB	no-op, still START	removed 0 S1 ledger row 	YES (= START)
+S08	S1 ledger rows present but no S1 objects	removes 3 rows, START	removed 3 S1 ledger row 	YES (= START)
+F01	external view on licence table	abort, nothing changed	objects outside the approved S1 set depend on it: rule _RETURN on view ext_v [n] 	YES
+F02	external fn with licence row type	abort, nothing changed	objects outside the approved S1 set depend on it: function ext_f(licence_coverages) [n] 	YES
+F03	external FK to licence table	abort, nothing changed	objects outside the approved S1 set depend on it: constraint ext_fk_u_fkey on table ext_fk [n] 	YES
+F04	external column default calls licence fn	abort, nothing changed	objects outside the approved S1 set depend on it: default value for column b of table ext_d [n] 	YES
+F05	external policy on shops calls licence fn	abort, nothing changed	objects outside the approved S1 set depend on it: policy ext_p on table shops [n] 	YES
+F06	external trigger uses licence trigger fn	abort, nothing changed	objects outside the approved S1 set depend on it: trigger ext_t on table ext_tr [n] 	YES
+F07	Guard D+E bypassed, view present (Postgres refusal)	PostgreSQL refuses, nothing changed	cannot drop desired object(s) because other objects depend on them DETAIL:  view ext_v depends on table licence_coverages 	YES
+E01	external plpgsql fn calls S1 fn by name	abort, nothing changed	routine source outside the approved S1 set mentions S1 names (review before rollback): public.ext_p1 [plpgsql] 	YES
+E02	external plpgsql dynamic SQL, name concatenated	abort, nothing changed	routine source outside the approved S1 set mentions S1 names (review before rollback): public.ext_p2 [plpgsql] 	YES
+E03	external SQL-language string-body fn	abort, nothing changed	routine source outside the approved S1 set mentions S1 names (review before rollback): public.ext_p3 [sql] 	YES
+E04	external fn calls S1 fn without licence prefix	abort, nothing changed	routine source outside the approved S1 set mentions S1 names (review before rollback): public.ext_p4 [plpgsql] 	YES
+E05	pg_cron-style job mentions S1 fn	abort, nothing changed	pg_cron job(s) mention S1 names: 1 	YES
+E06	obfuscated name built from fragments (KNOWN LIMIT)	NOT detectable; rollback proceeds	removed 3 S1 ledger row 	n/a (rollback ran; schema = START + ext_p5)
+L01	unexpected extra ledger row	abort, nothing changed	ledger differs from baseline before rollback: unexpected [20261203999999:unexpected], missing [<NULL>] 	YES
+L02	missing baseline ledger row	abort, nothing changed	ledger differs from baseline before rollback: unexpected [<NULL>], missing [20261120101434:customer_files] 	YES
+L03	S1 ledger row with unrecorded version	abort, nothing changed	ledger differs from baseline before rollback: unexpected [20261203149999:licence_admin_rpcs], missing [<NULL>] 	YES
+L04	user trigger on ledger	abort, nothing changed	the migration ledger has 1 user trigger(s) 	YES
+D01	existing licence data	abort, nothing changed	licence tables hold 1 row(s): export them first, then re-run 	YES
+P01	wrong executing role (guard)	abort, nothing changed	running as postgres, expected postgres 	YES
+P02	actual role switch to lg_other, wrapper expects postgres	abort, nothing changed	running as lg_other, expected postgres	YES
+P03	non-superuser owner of licence objects, no DELETE on ledger	abort, nothing changed	role lg_own lacks SELECT or DELETE on the migration ledger	YES
+P04	DELETE ok but not owner of licence tables	abort, nothing changed	permission denied for table licence_audit_log	YES
+P05	non-superuser owner role runs full rollback (temp tables etc.)	succeeds; roll-up + ledger = START	role lg_own, ledger owner lg_own removed 3 S1 ledger row 	YES (roll-up and ledger = START)
+P06	forced RLS on ledger, role does not bypass	abort, nothing changed	row-level security is enabled on the migration ledger and role lg_own does not bypass it	YES
+K01	lock held by another session (waited 5s)	abort, nothing changed (lock timeout 5s)	canceling statement due to lock timeout 	YES
+R01	clean retry after K01	succeeds, START	removed 3 S1 ledger row 	YES (= START)
+G01	external PARTITIONED table (with a partition) has FK to S1 table	abort, nothing changed	objects outside the approved S1 set depend on it: constraint ext_part_u_fkey on table ext_part [n]; constraint ext_part_u_fkey on table ext_part_1 [n] 	YES
+G02	external partitioned table, column default calls S1 fn	abort, nothing changed	objects outside the approved S1 set depend on it: default value for column b of table ext_part2 [n]; default value for column b of table ext_part2_1 [n] 	YES
+G03	external partitioned table, partitioned INDEX on S1 immutable fn	abort, nothing changed	objects outside the approved S1 set depend on it: index ext_part3_1_licence_hash_text_idx [n]; index ext_part3_ix [n] 	YES
+G04	external partitioned table, CHECK calls S1 fn (inherited by partition)	abort, nothing changed	objects outside the approved S1 set depend on it: constraint ext_part4_t_check on table ext_part4 [n]; constraint ext_part4_t_check on table ext_part4_1 [n] 	YES
+G05	external table INHERITS from an S1 table	abort, nothing changed	an S1 table takes part in inheritance or partitioning: ext_child -> licence_config 	YES
+G06	S1 table attached as a PARTITION of an external table	abort, nothing changed	an S1 table takes part in inheritance or partitioning: licence_config -> ext_parent 	YES
+G06-v4	same as G06 on the PREVIOUS v4 template (comparison)	(v4 had no inheritance check)	removed 3 S1 ledger row ; partitions left on external parent: 0	n/a: v4 rolled back silently
+C01a	OID COLLISION: external policy oid = S1 function oid; OLD Guard D alone	old guard misses it (demonstrates the defect)	GUARD_D_PASSED	n/a
+C01b	same collision; NEW Guard D alone	aborts	objects outside the approved S1 set depend on it: policy ext_p on table shops [n]	n/a
+C01c	same collision; full previous v4 template	abort via PostgreSQL refusal only	cannot drop desired object(s) because other objects depend on them DETAIL:  policy ext_p on table shops depends on function shop_licence_status(uuid) 	YES
+C01d	same collision; full v5 template	abort, nothing changed	objects outside the approved S1 set depend on it: policy ext_p on table shops [n] 	YES
+C02a	OID COLLISION (other direction): external fn oid = S1 table oid, view on that fn; OLD Guard D alone	old guard falsely aborts	objects outside the approved S1 set depend on it: rule _RETURN on view ext_v2	n/a
+C02b	same; NEW Guard D alone	passes	GUARD_D_PASSED	n/a
+C02c	same; full v5 template	rollback succeeds; external objects untouched	removed 3 S1 ledger row  | S1 tables left: 0; ledger rows: 16; external view still works: 1	n/a (S1 removed, external objects remain)

@@ -115,6 +115,20 @@ test('does not touch the printer when the server does not confirm the start', as
   assert.equal(state.pendingReports.length, 0);
 });
 
+test('does not print unless the server explicitly confirms the start', async (t) => {
+  for (const confirmation of [undefined, {}, { ok: false }]) {
+    const h = await harness(t, {
+      apiOverrides: { markPrinting: async () => confirmation },
+    });
+    await h.worker.processJob(job());
+    assert.equal(h.prints.length, 0);
+    assert.equal(h.reports.length, 0);
+    const state = await h.journal.read();
+    assert.equal(state.activeJob, null);
+    assert.equal(state.pendingReports.length, 0);
+  }
+});
+
 test('a printer error is reported once as failed and never retried by the agent', async (t) => {
   const err = Object.assign(new Error('spool refused'), { code: 'spooler_error' });
   const h = await harness(t, {
@@ -229,6 +243,23 @@ test('a finish report that cannot be sent is kept and sent later, once', async (
 
   await h.worker.flushReports();
   assert.equal(sent.length, 1);
+});
+
+test('a job the server cancelled (refunded or ineligible order) is never printed: 409 lease_lost at the start', async (t) => {
+  const h = await harness(t, {
+    apiOverrides: {
+      markPrinting: async () => {
+        throw new AgentApiError(409, 'lease_lost', 'QRquick took this job back.');
+      },
+    },
+  });
+  await h.worker.processJob(job());
+  assert.deepEqual(h.events, [], 'nothing was sent to the printer');
+  assert.equal(h.prints.length, 0);
+  assert.equal(h.reports.length, 0, 'no failure is reported, which would invite a reprint');
+  const state = await h.journal.read();
+  assert.equal(state.activeJob, null);
+  assert.equal(state.pendingReports.length, 0);
 });
 
 test('a result the server no longer expects (409) is dropped without a retry loop', async (t) => {
