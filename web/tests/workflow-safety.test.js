@@ -56,3 +56,33 @@ test('no workflow that runs on push or pull_request calls the staging data APIs'
     assert.deepEqual(lines, [], `${f} runs on push and appears to call staging: ${lines.join(' | ')}`);
   }
 });
+
+// A browser or desktop test that submits the sign-in form sends a request to the owner-auth function, which writes a rate-limit
+// counter. Such a test may run on push only if it intercepts that request (answers it locally and blocks everything else that
+// would reach the hosted project); otherwise only manual-only workflows may run it.
+test('sign-in tests that run on push are shielded from the hosted project', () => {
+  const root = path.join(DIR, '..', '..');
+  const candidates = [];
+  for (const dir of ['desktop/tests', 'web/tests/browser', 'web/tests', 'admin/tests']) {
+    const abs = path.join(root, dir);
+    let names = [];
+    try { names = readdirSync(abs); } catch { continue; }
+    for (const n of names) {
+      if (!/\.(cjs|mjs|js)$/.test(n)) continue;
+      const text = readFileSync(path.join(abs, n), 'utf8');
+      if (/#auth-form button\[type=submit\]/.test(text)) candidates.push({ n, text });
+    }
+  }
+  assert.ok(candidates.length >= 2, 'expected to find the desktop and the staging-owner-smoke sign-in tests');
+  for (const { n, text } of candidates) {
+    // shielded: it intercepts every request to the hosted project (mock handler or answer-locally-and-block)
+    const shielded = /\.route\(\s*\/(\^https[^,]*)?supabase/.test(text);
+    if (shielded) continue;
+    for (const f of readdirSync(DIR).filter((x) => x.endsWith('.yml'))) {
+      if (!read(f).includes(n)) continue;
+      assert.deepEqual(triggers(read(f)), ['workflow_dispatch'], `${n} sends a real sign-in to staging but ${f} can run on push`);
+    }
+  }
+  const desktop = candidates.find((c) => c.n === 'smoke.cjs');
+  assert.ok(desktop && /blockedbyclient/.test(desktop.text), 'the desktop smoke test must intercept its sign-in request');
+});

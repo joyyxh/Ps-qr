@@ -6,7 +6,10 @@
 //   QRQUICK_EXECUTABLE    the built executable: the unpacked Linux binary, or the installed QRquick.exe
 //   QRQUICK_MODE          production (default): the shipped build for the production project. Used only once approved.
 //                         staging-package: the packaged TEST build (staging project). Checks its configuration and
-//                         that a wrong password for a made-up address gets a readable refusal.
+//                         that a wrong password for a made-up address gets a readable refusal. The refusal is ANSWERED
+//                         LOCALLY (the test intercepts the sign-in request): no request reaches the hosted project, so a
+//                         push can never write a rate-limit counter or anything else on staging. Any other request to the
+//                         hosted project is blocked and fails the test.
 //                         staging-probe: the TEST-ONLY staging copy (QRQUICK_TEST_WEB_DIR), same checks.
 //   QRQUICK_TEST_WEB_DIR  folder of the test-only copy (staging-probe mode only)
 //   QRQUICK_SMOKE_OUT     folder for screenshots and results.json
@@ -59,6 +62,31 @@ async function main() {
   // helper in the unpacked Windows build). The packaged app itself keeps sandbox: true in its window settings.
   const app = await electron.launch({ executablePath: EXECUTABLE, args: ['--no-sandbox'], env, timeout: 120000 });
   const proc = app.process();
+  // Staging modes: nothing may reach the hosted project. The owner-auth sign-in is answered here with the same
+  // refusal the real function gives for a wrong password; every other hosted request is blocked and recorded.
+  const hosted = { answered: 0, blocked: [] };
+  let intercept = MODE === 'production';
+  if (MODE !== 'production') {
+    try {
+      await app.context().route(/^https:\/\/[a-z0-9]+\.supabase\.co\//i, (route) => {
+        const url = route.request().url();
+        if (/\/functions\/v1\/owner-auth\//.test(url) && route.request().method() === 'POST') {
+          hosted.answered += 1;
+          return route.fulfill({
+            status: 401,
+            contentType: 'application/json',
+            headers: { 'access-control-allow-origin': '*' },
+            body: JSON.stringify({ code: 'invalid_credentials', message: 'That username or password is not right.' }),
+          });
+        }
+        hosted.blocked.push(`${route.request().method()} ${url.replace(/\?.*$/, '')}`);
+        return route.abort('blockedbyclient');
+      });
+      intercept = true;
+    } catch (error) {
+      record('the hosted project is shielded from this test (request interception)', false, String((error && error.message) || error).slice(0, 200));
+    }
+  }
   const pageErrors = [];
   let page = null;
   try {
@@ -94,6 +122,7 @@ async function main() {
         !!served && served.supabaseUrl === `https://${STAGING_REF}.supabase.co` && served.ownerApp === true,
         served ? served.supabaseUrl : 'no config loaded'
       );
+      if (!intercept) throw new Error('request interception is not active: refusing to send a sign-in to the hosted project');
       await page.fill('#auth-form input[name=username]', 'no_such_owner');
       await page.fill('#auth-form input[name=password]', 'WrongPassword-2026');
       await page.click('#auth-form button[type=submit]');
@@ -112,6 +141,11 @@ async function main() {
         refusal
       );
       await page.screenshot({ path: path.join(OUT, '02-refused-staging-probe.png'), fullPage: true });
+      record(
+        'no request reached the hosted project (the sign-in was answered locally, everything else blocked)',
+        hosted.answered >= 1 && hosted.blocked.length === 0,
+        `answered locally: ${hosted.answered}, blocked: ${hosted.blocked.slice(0, 3).join(' | ') || 'none'}`
+      );
     }
 
     // The app must still be running and responsive after 20 seconds.

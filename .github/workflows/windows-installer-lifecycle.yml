@@ -58,7 +58,11 @@ jobs:
           $nsisDir = (Get-ChildItem $cache -Directory | Where-Object { $_.Name -like 'nsis-3*' } | Select-Object -First 1).FullName
           $zip = Join-Path $env:RUNNER_TEMP 'nsis-3.11.zip'
           Invoke-WebRequest -Uri 'https://sourceforge.net/projects/nsis/files/NSIS%203/3.11/nsis-3.11.zip/download' -OutFile $zip -UserAgent 'curl/8'
-          Write-Host "nsis-3.11.zip sha256 $((Get-FileHash $zip -Algorithm SHA256).Hash)"
+          # Pinned: this is the archive that passed the lifecycle gate (run 48302347525). Any other bytes fail the job.
+          $expected = 'C7D27F780DDB6CFFB4730138CD1591E841F4B7EDB155856901CDF5F214394FA1'
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash
+          Write-Host "nsis-3.11.zip sha256 $actual"
+          if ($actual -ne $expected) { throw "nsis-3.11.zip checksum $actual does not match the pinned $expected" }
           Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'nsis311')
           $src = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'nsis311') -Directory | Select-Object -First 1).FullName
           foreach ($d in 'Bin','Stubs','Plugins','Include','Contrib') {
