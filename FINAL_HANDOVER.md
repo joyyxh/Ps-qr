@@ -1,10 +1,13 @@
 # QRquick (Printnest) — final handover (owner decision package)
 
-Branch `stage7-implementation-2026-11-13`, PR #3 (**open, draft, unmerged**, re-checked 2026-12-09). Written 2026-12-09, updated 2026-12-10 (final technical verification).
+Branch `stage7-implementation-2026-11-13`, PR #3 (**open, draft, unmerged**, re-checked 2026-12-09). Written 2026-12-09, updated 2026-12-10 (final technical verification) and 2026-12-13 (engineering freeze and staging approval package).
 
 ## 0. Commits
 - **Final code SHA: `6c815fd`** (`git rev-parse 6c815fd` for the full hash). Every workflow in section 4 ran on it. Earlier candidates: `65b75e4` (previous), `6d43aaf`. Changes since `65b75e4`: backup-restore fingerprint test and PG17 OID-collision cases in CI (`90e6a17`); desktop smoke no longer sends a sign-in to staging, a regression test for it, NSIS 3.11 archive pinned by checksum (`6c815fd`).
 - **Documentation SHA:** the commit that adds this update; it is the first commit after `6c815fd` that touches `FINAL_HANDOVER.md` (`git log -1 --format=%H -- FINAL_HANDOVER.md`) and its diff from `6c815fd` is documentation only (plus the one-line kit README note). It cannot be printed inside the file it belongs to; it is quoted in my hand-over message.
+
+### Engineering freeze (2026-12-13)
+**`6c815fd` is frozen as the release candidate.** On 2026-12-13 the working tree was clean, the branch equalled `origin`, all CI on `6c815fd` and on the documentation commit `4acca23` was green, and all eight artifacts were still available (listing re-read through the API). No critical defect was found, so **no new code SHA** was produced. Commits after `4acca23` are documentation and one data file only: `docs/STAGING_EXECUTION_PLAN.md`, `docs/FINAL_SECURITY_REVIEW.md`, `docs/OWNER_DECISIONS.md`, `docs/STAGING_READINESS_PACKAGE.md` (step-id note) and two new expected roll-up blocks in `supabase/deploy/approval/EXPECTED_ROLLUPS.txt` (computed locally; hash now `86463ef5…eca`). The latest documentation commit is `git log -1 --format=%H -- FINAL_HANDOVER.md`; it is quoted in my hand-over message because a file cannot contain its own commit hash. PR #3 stays open, draft and unmerged.
 
 ## 0b. How sure am I? (status legend used in this file)
 | Level | Meaning | Examples |
@@ -41,6 +44,7 @@ Fix: `staging-owner-smoke`, `owner-auth-staging`, `rate-limit-identity-probe` an
 | Ledger after rollback | Unchanged limitation, now stated and tested: scripts undo the schema but **not** the ledger row the platform wrote (the S1 ledger-aware template does remove its rows, tested). On staging the ledger-clean way back is restoring the manual backup |
 | Windows installer | Re-measured on today's image (24 fresh runners): NSIS 3.0.4.1 crashed on first install in **4 of 8**, NSIS 3.11 0 of 8, MSI 0 of 8. The failed push run crashed 5/5 on one VM; the re-run on another VM passed: a machine-dependent fault in the old stub, no code-level root cause. MSI stays recommended; the NSIS 3.0.4.1 test step is **not** weakened. Lifecycle (install, upgrade, uninstall) re-run twice more: all 12 jobs green. `docs/WINDOWS_INSTALLER.md` |
 | **Staging safety finding (fixed)** | The desktop smoke test sent a made-up sign-in to the real staging owner-auth function on every desktop push; that function writes a rate-limit counter row. Counters only: no owners, shops, orders or files. Since `6c815fd` the smoke answers it locally and fails if any request reaches the hosted project; a regression test enforces it (checked by removing the shield) |
+| Freeze package (2026-12-13) | `docs/STAGING_EXECUTION_PLAN.md` (every step with hashes, preflight, expected roll-up, backup, rollback, data kind, evidence and approval sentence), `docs/FINAL_SECURITY_REVIEW.md` (10 checks, 7 residual risks), `docs/OWNER_DECISIONS.md` finalised (E1 incident facts, E6 probe writes and cleanup, F step table), expected roll-ups for 0028 and S7 added |
 | Owner decisions | `docs/OWNER_DECISIONS.md` now opens with "engineering recommendations" versus "decisions needing your approval" and adds E5 (which Windows installer), E6 (forwarded-address check), E7 (optional upload limit) |
 
 ## 4. CI on the final code SHA (`6c815fd`)
@@ -148,10 +152,18 @@ Hosted state was not re-read for the schema or counts since 2026-12-06; refresh 
 A1 keep 30; A2 support/waiting-list contact; B1-B5 the five 0027 assumptions (B5 cash timing matters most); C1-C2 approve per-shop 200/h and 600/min (C3-C4 per-address stay off); E5 which Windows installer (recommend MSI only), E6 approve the forwarded-address probe, E7 optional upload limit (= C5); C5 optional upload limit; D the 14 legal items; E1 the staging order; E2 file-cleanup retention; E3 signing credentials; E4 devices and a printer.
 
 ## 11. Staging approvals, exact sequence (each is a separate written yes; none is implied)
-0 backup you make and prove restorable, then S1a-c, S2, S3, S4 (schema), S5 deploy owner-auth, S6 test legacy owner (**creates data**), S6b 0027 (after B), S6c 0028 (after A), S7 shop-only limits (after C), S8 deploy upload-file, S9 identity probes (**creates counters/files**), S10 sign-in, customer, upload, agent and refund-race tests (**create owners, orders, files, jobs**). Exact wording per step: `docs/OWNER_DECISIONS.md` F; baselines, expected results and recovery: `docs/STAGING_READINESS_PACKAGE.md`.
+Full detail, file hashes, expected results, rollback and the exact approval sentence for each step: **`docs/STAGING_EXECUTION_PLAN.md`**. Order: **P0** manual backup and restore proof (you; free plan has no backups) → **S1a, S1b, S1c** (0015 to 0017) → **S2, S3, S4** (0023 to 0025) → **S5** (0027, needs B1 to B5) → **S6** (0028, needs A1) → **S7** optional shop-only limits (needs C1, C2) → **F1, F2, F3** function deployments (owner-auth, print-agent, owner-file-link if different) → **P1** forwarded-address probe (needs E6) → **P2** upload probe (workflow must be written first, then run: two approvals) → **F4** upload-file (only after P1 and P2 pass) → **T1** existing-owner sign-in → **T2 to T6** tests that create data (one approval each) → **A1** physical acceptance. Nothing in this list has been started; nothing hosted has been changed.
 
-## 12. Prerequisites for a production release (not part of this task)
-Every staging step passed with evidence; owner decisions A-E closed; final legal text approved by you; Android keystore and Windows certificate in place; physical checklist passed on real devices and a printer; a production backup you have restored once; production approvals per `docs/PRODUCTION_APPROVAL.md` step by step; signed release workflows used (the build scripts refuse production until production has username sign-in); then publication.
+## 12. Prerequisites for a production release (not part of this task; nothing here is approved)
+1. **Staging:** every step of `docs/STAGING_EXECUTION_PLAN.md` that you approved passed with saved evidence, including T1 to T6 and A1 on real devices and a printer.
+2. **Production is far behind staging** (`printnest`, ledger 11, migrations 0001 to 0009 only, 4 shops as read on 2026-12-06): it also needs 0010, 0018 to 0022 and the catch-up chain. It needs its **own** execution plan and approval pack (`docs/PRODUCTION_APPROVAL.md` is the start), refreshed read-only baseline, and its own backup. Production is on the free plan too: **a manual backup restored once into a scratch database** comes first; storage objects need a separate decision.
+3. **Owner decisions closed:** A1, A2, B1 to B5, C1 to C5, E1 to E7 (`docs/OWNER_DECISIONS.md`).
+4. **Legal:** all 14 inputs supplied and the final text approved by you (I do not provide legal advice or approval).
+5. **Signing:** Android release keystore (permanent, owned by you) and Windows code-signing certificate; release builds made only by the signed release workflows. Production-configuration builds stay refused until production has username sign-in; `QRQUICK_ALLOW_PRODUCTION_BUILD=1` is never set.
+6. **Physical acceptance** passed (Windows 11 MSI, Linux, two Android phones, a real printer, a real customer order from a phone).
+7. **Retention policy** decided before file deletion is ever switched on; the two cleanup secrets stay unset until then.
+8. Forwarded-address limits go to production only after P1 and P2 passed on staging.
+9. Then publication, by you, in the order you approve.
 
 ## 13. Install and setup pointers
 Windows: `docs/WINDOWS_INSTALLER.md`, `desktop/README.md`. Android: `mobile/README.md`. Print agent: `agent/README.md`. Owner setup and claim: `docs/CLAIM_RUNBOOK.md`, `docs/AUTH_REDESIGN.md`. Printer pairing and lifecycle: `docs/PRINT_SAFETY_LIFECYCLE.md`. Dashboard settings (owner-only): `docs/DASHBOARD_SETTINGS.md`. Backend config: `README.md`.
