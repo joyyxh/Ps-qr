@@ -65,3 +65,19 @@ indexes 76 39ab5ff5588b2765f52a1bb3321ac883
 policies 20 acae938473f658365d090954583db12a
 rls 26 616e92c3a1debdaacc52e9a50b2c8886
 triggers 22 eeb79597d3834b33ad329d75c92e0d54
+## after 0028 (pilot_shop_cap): NOT approved; valid on top of the 0027 state (staging path: 0001-0010, 0018-0022, 0015-0017, 0023-0025, 0027, 0028). Computed 2026-12-11 on local PG16 from the repository files at 6c815fd.
+columns 26 83b32730a8d92e568d66293a77df7689
+constraints 156 24c7f8824b6739c717dcfe408db5cd01
+functions 106 9d5742a0230a9de57d13fdab832f4bc8
+indexes 76 39ab5ff5588b2765f52a1bb3321ac883
+policies 20 acae938473f658365d090954583db12a
+rls 26 616e92c3a1debdaacc52e9a50b2c8886
+triggers 23 a6006a44c46cef0081a18ad6da541aab
+## after S7 (shop-only order limits, proposals/0026_shop_only_PROPOSAL.sql): NOT approved; valid on top of the 0028 state. Same computation. Only the function class changes (one new function, _flood_guard; place_order, quote_order bodies change).
+columns 26 83b32730a8d92e568d66293a77df7689
+constraints 156 24c7f8824b6739c717dcfe408db5cd01
+functions 107 5688f906f9e09671ce831b14658af1ba
+indexes 76 39ab5ff5588b2765f52a1bb3321ac883
+policies 20 acae938473f658365d090954583db12a
+rls 26 616e92c3a1debdaacc52e9a50b2c8886
+triggers 23 a6006a44c46cef0081a18ad6da541aab

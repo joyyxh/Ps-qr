@@ -4,6 +4,8 @@
 > Each hosted step needs its own approval from you. Production is out of scope here. The detailed per-step file hashes live in
 > `supabase/deploy/approval/` and the older `docs/STAGING_APPROVAL.md`; this document adds the full order, the tests and the evidence rules.
 
+> **2026-12-11: step ids in this document are superseded.** The exact sequence, per-step approval sentences and expected results are now in `docs/STAGING_EXECUTION_PLAN.md`. Mapping: old S1a-c = S1a-c; S2 to S4 = S2 to S4; old S6b (0027) = **S5**; old S6c (0028) = **S6**; old S7 = **S7**; old S5 (owner-auth) = **F1**; old S8 (upload-file) = **F4**, now after the probes; old S9 = **P1 and P2**; old S6 and S10 = **T2 to T6**. Where the two documents differ, the execution plan wins.
+
 ## 0. Data marker used below
 **[R]** read-only, creates nothing. **[S]** changes schema or deployed code, creates no business data. **[D]** **creates data on staging** (owners, shops, orders, files, jobs, counters). A [D] step runs only after you explicitly approve its test data.
 

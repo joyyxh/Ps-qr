@@ -56,7 +56,7 @@ Today staging has 3 shops and production 4 (read on 2026-12-06), far below 30. I
 **Things to know.**
 - Every shop counts, including test and demo shops (the QA shop on staging counts toward staging's 30).
 - Raising the number later is a small new change that needs your approval again; removing the rule has a tested rollback.
-- It is **not applied** anywhere yet. It is step S6c in the staging plan.
+- It is **not applied** anywhere yet. It is step S6 in the staging execution plan.
 
 **Recommendation:** keep 30 and give me the support contact for the waiting-list message.
 
@@ -132,8 +132,11 @@ When you send the text, the version number changes and every owner is asked to a
 
 ## E. Other decisions
 
-**E1. The accidental staging test order** (`docs/INCIDENT_2026-12-06_STAGING_ORDER.md`). A push-triggered test run placed one Rs 3 unpaid cash order (id `279cbb25-1e71-4a66-ac62-8de61c77f92b`, QA Print One, tracking `B5K2NUMX`) on staging.
-It never printed, sent nothing, created no owner. Choose: **leave it** (recommended, harmless), **cancel it** as the QA owner (auditable), or **approve a one-off cleanup** of all QA test orders. I have changed nothing.
+**E1. The accidental staging test order** (full record: `docs/INCIDENT_2026-12-06_STAGING_ORDER.md`). Facts read from staging on 2026-12-08 with read-only queries; I have changed nothing and will not without your sentence.
+- Order `279cbb25-1e71-4a66-ac62-8de61c77f92b`, shop QA Print One (`qa-print-one`), tracking `B5K2NUMX`, created 2026-12-06 03:44:25 UTC by my push-triggered test run 47604707891.
+- Status pending, pay-at-counter, **unpaid**, Rs 3.00, one item, one event, **no print job**, nothing sent (staging has no notification tables). One 483-byte test PDF (expired 12-07, still stored). The QA shop already had 20 test orders over 11 days.
+- Effects of each choice: **leave it**: nothing; it stays one more test order. **Cancel as the QA owner**: status becomes cancelled with an audit event; the file stays. **Delete**: blocked by design unless the order event, items and the file row are removed first (the order history table refuses deletion of an order), so a delete is a multi-table clean-up. No archive state exists.
+- **Recommendation: leave it untouched.** It is unpaid, unprinted and on a test shop. If you want it closed, cancel it as the QA owner. Do not delete.
 
 **E2. Deleting expired customer files.** Files are shown as expiring after 24 hours but are **not actually deleted**, because the scheduled cleanup was switched off on purpose on 2026-11-14 until the legal text and a retention policy exist.
 The failing daily "cleanup" runs on GitHub come from the old copy of the workflow still on `main` (it has no secrets, so it fails harmlessly each day); this branch's version has no schedule. **Do not add the two secrets**: with them set, a run deletes customer files.
@@ -142,7 +145,13 @@ A side effect: old rate-limit counters are also purged by that job; with the sho
 
 **E5. Which Windows installer.** The MSI is Windows' own installer: no folder choice and no automatic updates, which this product does not use today. The old NSIS installer (the one electron-builder ships) has a 2018 component that crashes on first install on roughly half of fresh machines. NSIS 3.11 passed every test so far but is a third-party download we would have to carry (pinned by checksum in the test workflow). Recommendation: ship the signed MSI only.
 
-**E6. The forwarded-address question.** Per-address limits, the lookup limit on order tracking and the upload function's own limit all rely on one assumption: that the last address in the platform's `X-Forwarded-For` header is the real visitor and cannot be faked. I have **not** proven it. Step S9 sends a few requests from a spoofing test client to staging and reads what the function sees. Until it passes, C3 and C4 stay off and nothing else depends on it.
+**E6. The forwarded-address probe (what it does, exactly).** Per-address limits, the lookup limit on order tracking and the upload function's own limit all assume that the last address in the platform's `X-Forwarded-For` header is the real visitor and cannot be faked. I have **not** proven that. Nothing has been run.
+- **P1 (existing workflow, manual only):** sends **200 anonymous `track_order` calls** for a code that does not exist, from GitHub's servers to staging: 4 groups of 40 (plain; a different fake `X-Forwarded-For` each time; different `X-Real-IP`; different `CF-Connecting-IP`) 70 seconds apart, plus two machines sending 20 each in the same minute.
+- **Every write it can cause:** only rows in the staging table `rate_limits` (counters keyed `track:<address>`): about 5 rows if spoofed headers are ignored (the good outcome) and at most about 130 if they are believed (the bad outcome, which is what the probe exists to find). No order, owner, shop, file, login, setting, secret or function is written or changed. GitHub also keeps the run log.
+- **Cleanup:** none needed; the counters are tiny and overwritten. If you want them removed: `delete from public.rate_limits where key like 'track:%' and window_start < now() - interval '1 day';`, run by you or pre-approved. **Rollback:** nothing to roll back.
+- **P2 (upload function identity) does not exist yet.** The upload function runs on a different gateway path, so P1 does not prove it. I would write a manual-only workflow only if you approve; it would add `upload:<address>` counters and store nothing (invalid bodies are refused before storage). `upload-file` is deployed only after both pass.
+- **If it fails or is never run:** per-address limits stay off, `upload-file` is not changed, shop-only limits (C1, C2) still work.
+Approval needed: `Approve P1` (and later `Approve P2-BUILD`, `Approve P2-RUN`). Exact sentences: `docs/STAGING_EXECUTION_PLAN.md`.
 
 **E3. Signing.** Android release key (a permanent key you own; I will never create one just to make a build pass) and a Windows code-signing certificate. Without them only unsigned TEST builds exist and Windows is not release-ready.
 
@@ -152,21 +161,23 @@ A side effect: old rate-limit counters are also purged by that job; with the sho
 
 ## F. Approvals needed before any staging step (each is a separate yes; none is given by answering the sheet)
 
-| Step | What it does | Kind | Exact approval wording I need |
-|---|---|---|---|
-| 0 | Backup (free plan has **no platform backups**: you take a manual copy of staging and prove it restores) | read-only to the database | "Backup taken, checksum recorded" |
-| S1a-c | Licence tables (0015-0017) | schema only | "Approve S1 on staging" |
-| S2, S3, S4 | Owner policies, legacy claim, security hardening (0023-0025) | schema only | "Approve S2/S3/S4 on staging" |
-| S5 | Deploy the owner sign-in function | deployment | "Approve deploy of owner-auth to staging" |
-| S6 | Seed a test legacy owner and claim code | **creates data** | "Approve test owner data on staging" |
-| S6b | Print safety (0027), after B1-B5 | schema only | "Approve 0027 on staging" |
-| S6c | 30-shop cap (0028), after A | schema only | "Approve 0028 on staging" |
-| S7 | Order limits, the per-shop variant only, after C | schema only | "Approve the shop-only limits C1=__ C2=__ on staging" |
-| S8 | Deploy the safer upload function | deployment | "Approve deploy of upload-file to staging" |
-| S9 | Identity probes | **creates counters/files** | "Approve probe traffic on staging" |
-| S10 | Sign-in, customer, upload, print-agent and refund-race tests | **creates owners, orders, files, jobs** | "Approve test data of kinds ___ on staging" |
+The exact order, files with full hashes, expected results, rollback and approval sentence for every step are in **`docs/STAGING_EXECUTION_PLAN.md`**. Summary:
 
-The full plan, expected results and rollback for every step: `docs/STAGING_READINESS_PACKAGE.md`.
+| Step | What it does | Kind | Short approval |
+|---|---|---|---|
+| P0 | Manual backup of `public`, `auth`, `supabase_migrations`; restore it into a scratch database; baseline | read-only to staging (free plan: **no platform backups**) | "P0 DONE ..." |
+| S1a, S1b, S1c | Licence tables (0015, 0016, 0017), one approval each | schema only | "Approve S1a" etc. |
+| S2, S3, S4 | Owner policies, legacy claim, security hardening (0023, 0024, 0025), one each | schema only | "Approve S2" etc. |
+| S5 | Print safety (0027), after B1 to B5 | schema only | "Approve S5" |
+| S6 | 30-shop cap (0028), after A1 | schema only | "Approve S6" |
+| S7 | Shop-only order limits (optional), after C1 and C2 | schema only | "Approve S7" |
+| F1, F2, F3 | Deploy owner-auth, print-agent, owner-file-link (if different) | deployment | "Approve F1" etc. |
+| P1 | Forwarded-address probe on order tracking | **creates counters** | "Approve P1" |
+| P2 | Upload identity probe (workflow to be written first) | **creates counters** | "Approve P2-BUILD", then "Approve P2-RUN" |
+| F4 | Deploy the safer upload function, only after P1 and P2 pass | deployment | "Approve F4" |
+| T1 | Sign in one existing owner | read-only | "Approve T1" |
+| T2 to T6 | Legacy-owner claim, sign-up workflow, customer smoke, upload checks, print-agent and refund races | **create owners, orders, files, jobs** | one sentence each |
+| A1 | Physical acceptance on real devices and a printer | real use | "Approve A1" |
 
 ## G. Before anything goes to production (not part of this task)
 Staging passes every step above; D1-D5, cap and limits confirmed; the legal text is final and approved by you; the Android key and Windows certificate exist; the physical checklist passes on real devices;
