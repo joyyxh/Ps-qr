@@ -24,9 +24,9 @@ Disclosure: the workflow `staging-owner-smoke` was push-triggered on `web/**`, s
 | S6 | seed one legacy test owner, issue and use a claim code | S1 to S5 | **D** | delete seeded rows |
 | S6b | `0027` print eligibility | 0001-0010, 0018, 0025; **needs your D1-D5 answers** (`docs/DECISIONS_0027.md`) | S | `rollback_0027.sql` |
 | S6c | `0028` 30-shop cap | `public.shops` only; apply after all test shops exist | S | `rollback_0028.sql` |
-| S7 | **Shop-only** order limits `supabase/proposals/0026_shop_only_PROPOSAL.sql` (**only with your approved numbers**, `docs/OWNER_DECISIONS.md` C1, C2). The full proposal with the per-address layer stays **off** until the probe (S9) proves the address assumption | 0010, 0025 | S | `supabase/proposals/rollback_0026_PROPOSAL.sql` (same script for both) |
+| S7 | **Shop-only** order limits `supabase/proposals/0026_shop_only_PROPOSAL.sql` (**only with your approved numbers**, `docs/OWNER_DECISIONS.md` C1, C2). The full proposal with the per-address layer stays **off** until probes P1 and P2 prove the address assumption | 0010, 0025 | S | `supabase/proposals/rollback_0026_PROPOSAL.sql` (same script for both) |
 | S8 | deploy `upload-file` with the forwarded-header fix | none | S | redeploy previous version |
-| S9 | identity probes (section 8) | S7, S8 | D (counters; uploads for the upload probe) | purge after a day |
+| S9 (now **P1** order-tracking probe and **P2** upload probe; P2 does not exist yet) | identity probes (section 8) | S7, S8 | D (counters; uploads for the upload probe) | purge after a day |
 | S10 | smoke tests (sections 5 to 7) | all above | **D** | cleanup (section 10) |
 
 Why 0028 comes late: the cap counts shops; the licence and claim tests create several. Staging has 3 shops, far from 30, so the cap itself is proven only by the local and CI concurrency tests (32 checks), not by creating 28 staging shops.
@@ -107,7 +107,7 @@ After each apply run `supabase/deploy/approval/verify_after_step.sql` (read-only
 | S6b | `0027_print_eligibility.sql` `b7977a9c…1919` | `print_eligibility` | `approval/MIGRATIONS_0027_NOT_APPROVED.sha256` | schema (changes no row) | `full_chain/rollback_0027.sql` `c214bbe5…982f` | Restores the previous functions and triggers exactly (tested apply, rollback, re-apply on PG16 and PG17) |
 | S6c | `0028_pilot_shop_cap.sql` `faf3976f…` | `pilot_shop_cap` | `approval/0028_pilot_shop_cap_APPROVAL.md` | schema (changes no row) | `full_chain/rollback_0028.sql` `0e4997d2…` | Drops the trigger and two functions |
 | S7 | `proposals/0026_shop_only_PROPOSAL.sql` `b333ea02…` | `order_shop_limits` (my proposed name; you may choose another) | this document | schema | `proposals/rollback_0026_PROPOSAL.sql` `cc46056a…` | Restores place_order x2, quote_order and request_client_key exactly (captured from the hosted chain through 0025); drops `_flood_guard`. Tested exact-restore PG16/PG17 |
-| (not now) | `proposals/0026_order_flood_protection_PROPOSAL.sql` `6618950c…` | n/a | n/a | n/a | same rollback | **Per-address layer: disabled until the S9 probe passes** |
+| (not now) | `proposals/0026_order_flood_protection_PROPOSAL.sql` `6618950c…` | n/a | n/a | n/a | same rollback | **Per-address layer: disabled until probes P1 and P2 pass** |
 
 **How to run a rollback:** open the rollback file, check its hash, run it as one statement list in the SQL editor (or `execute_sql`) of the same project, then run section 2 and compare the roll-up with the *previous* step's block. The scripts refuse or change nothing outside their own objects.
 **Ledger caveat (important):** rollback scripts undo the schema, **not** the ledger row that `apply_migration` wrote (`owner_catch_up/RUNBOOK.md` 6.3). After a rollback the ledger would still list the migration, which is misleading. A ledger-clean undo is a ledger-aware procedure that is tested only for S1 (v5 template) and **approved for nothing**. On staging, a ledger-clean rollback of any step therefore means **restoring the Step 0 backup** (test data only), or accepting a documented stale ledger row that you approve in writing. I will not edit the ledger by hand.

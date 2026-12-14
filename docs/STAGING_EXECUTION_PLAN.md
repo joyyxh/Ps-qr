@@ -42,8 +42,8 @@ Migration, rollback and function hashes are listed in the step that uses them. H
 | F2 | deploy function `print-agent` | S | S5 | none |
 | F3 | deploy function `owner-file-link` (only if it differs) | S | S4 | none |
 | P1 | forwarded-address probe on `track_order` (existing workflow) | D (counters only) | S4 (track_order limit is already on staging since 0010) | approval E6 |
-| P2 | upload identity probe (workflow **does not exist yet**) | D (counters, test uploads) | P1 passed | approval E6 **and** my writing the workflow |
-| F4 | deploy function `upload-file` with the forwarded-header fix | S | P1 and P2 passed | none |
+| P2 | upload identity probe (workflow **does not exist yet**) | D (counters, test uploads) | P1 passed | approval E6, then two separate approvals: `Approve P2-BUILD` (I write the workflow, not run) and `Approve P2-RUN` (I run it once) |
+| F4 | deploy function `upload-file` with the forwarded-header fix | S | P1 and P2 passed | its own `Approve F4` (passing both probes does not authorise deployment) |
 | T1 | owner sign-in checks on an existing owner | R | S1 to S4, F1 | none |
 | T2 | legacy-owner seed and claim | D | T1, S3, F1 | test-data approval |
 | T3 | new-owner sign-up workflow `owner-auth-staging` | D | F1 | test-data approval |
@@ -204,7 +204,7 @@ Method: Supabase `deploy_edge_function`, exact repository files, `verify_jwt` as
 - **Creates or modifies data:** no (the T-steps do).
 - **Rollback:** redeploy the recorded previous version. If none existed, delete is **not** part of this plan; ask me.
 - **Evidence:** deployed-version listing before and after, file hashes, your approval message.
-- **F4 must not be deployed before P1 and P2.** The one assumption in doubt is that the platform appends the real caller address as the last `X-Forwarded-For` entry and a caller cannot fake it. If the gateway adds more than one proxy hop, every customer would share one key and be throttled together.
+- **F4 must not be deployed before both P1 (order-tracking probe) and P2 (upload probe) have passed, and then only after its own `Approve F4`.** The one assumption in doubt is that the platform appends the real caller address as the last `X-Forwarded-For` entry and a caller cannot fake it. If the gateway adds more than one proxy hop, every customer would share one key and be throttled together.
 - **Approval sentences:** `Approve F1: deploy owner-auth (index.ts 4e5484d7…, owner-auth.js 0ba33622…, rules.js 15355f88…) to qrquick-staging, verify_jwt false.` · `Approve F2: deploy print-agent (index.ts acc6819d…) to qrquick-staging.` · `Approve F3: deploy owner-file-link (index.ts c9a928ec…) to qrquick-staging.` · `Approve F4: deploy upload-file (index.ts f2d9a788…, checks.js f91ede83…) to qrquick-staging, because P1 and P2 passed.`
 
 ## P1 and P2. Forwarded-address probes  (kind D: rate-limit counters, and test uploads for P2)
@@ -218,7 +218,7 @@ Method: Supabase `deploy_edge_function`, exact repository files, `verify_jwt` as
 - **Evidence:** the run link, the four CASE lines and the two SHARED-EDGE lines, the runner address, and a before/after count of `rate_limits` rows.
 - **Approval sentence:** `Approve P1: run the rate-limit-identity-probe workflow once against qrquick-staging, writing only rate_limits counter rows.`
 
-**P2, the upload identity probe: does not exist.** `upload-file` is an Edge Function, whose gateway path may differ from the REST path, so P1 does not prove it. I will write a workflow (manual-only, a few dozen requests with a made-up shop slug and tiny invalid bodies) **only after you approve**. Writes it would cause: `rate_limits` counter rows with keys of the form `upload:<address-string>`; invalid or oversize bodies are refused before anything is stored, so no storage object, file row or order is created. It would be reviewed and approved as its own step. Approval sentence: `Approve P2-BUILD: write the upload identity probe workflow (manual-only), do not run it.` then later `Approve P2-RUN: run the upload identity probe once against qrquick-staging.`
+**P2, the upload identity probe: does not exist.** `upload-file` is an Edge Function, whose gateway path may differ from the REST path, so P1 does not prove it. I will write a workflow (manual-only, a few dozen requests with a made-up shop slug and tiny invalid bodies) **only after you approve**. Writes it would cause: `rate_limits` counter rows with keys of the form `upload:<address-string>`; invalid or oversize bodies are refused before anything is stored, so no storage object, file row or order is created. Writing it and running it are separate approvals; `Approve P1` covers neither. Approval sentence: `Approve P2-BUILD: write the upload identity probe workflow (manual-only), do not run it.` then later `Approve P2-RUN: run the upload identity probe once against qrquick-staging.`
 **If P1 or P2 fails:** per-address limits and the `upload-file` fix stay off; F4 is not deployed; the current upload limit stays as it is.
 
 ## T1 to T6. Tests that sign in, create or use data  (T1 read-only; T2 to T6 are kind D)

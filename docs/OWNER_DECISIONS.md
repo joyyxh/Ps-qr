@@ -37,7 +37,7 @@ Written 2026-12-09 for the owner. Nothing here is approved, applied or switched 
 | E3 | Android release key and Windows signing certificate | You provide them | |
 | E4 | Real devices and a printer for testing | You provide them | |
 | E5 | Ship the old NSIS Windows installer at all? | No: MSI only (add NSIS 3.11 later only if a shop asks for a folder choice) | |
-| E6 | Run the forwarded-address check on staging (step S9: sends a few test requests, creates a few counters and no accounts) | Approve it, then decide C3/C4 and the upload-function fix from the result | |
+| E6 | Run the forwarded-address check on staging (step P1, the order-tracking probe: sends 200 test requests, creates a few counters and no accounts. The upload probe, P2, does not exist yet and needs two further approvals, P2-BUILD and P2-RUN) | Approve it, then decide C3/C4 and the upload-function fix from the result | |
 | E7 | Optional per-shop upload limit (same as C5, needs E6 first) | Decide after E6; I will not build it unasked | |
 
 ---
@@ -149,7 +149,7 @@ A side effect: old rate-limit counters are also purged by that job; with the sho
 - **P1 (existing workflow, manual only):** sends **200 anonymous `track_order` calls** for a code that does not exist, from GitHub's servers to staging: 4 groups of 40 (plain; a different fake `X-Forwarded-For` each time; different `X-Real-IP`; different `CF-Connecting-IP`) 70 seconds apart, plus two machines sending 20 each in the same minute.
 - **Every write it can cause:** only rows in the staging table `rate_limits` (counters keyed `track:<address>`): about 5 rows if spoofed headers are ignored (the good outcome) and at most about 130 if they are believed (the bad outcome, which is what the probe exists to find). No order, owner, shop, file, login, setting, secret or function is written or changed. GitHub also keeps the run log.
 - **Cleanup:** none needed; the counters are tiny and overwritten. If you want them removed: `delete from public.rate_limits where key like 'track:%' and window_start < now() - interval '1 day';`, run by you or pre-approved. **Rollback:** nothing to roll back.
-- **P2 (upload function identity) does not exist yet.** The upload function runs on a different gateway path, so P1 does not prove it. I would write a manual-only workflow only if you approve; it would add `upload:<address>` counters and store nothing (invalid bodies are refused before storage). `upload-file` is deployed only after both pass.
+- **P2 (upload function identity) does not exist yet.** The upload function runs on a different gateway path, so P1 does not prove it. I would write a manual-only workflow only if you approve; it would add `upload:<address>` counters and store nothing (invalid bodies are refused before storage). Writing P2 (`Approve P2-BUILD`) and running P2 (`Approve P2-RUN`) are two separate approvals, and neither is implied by `Approve P1`. `upload-file` is deployed only after **both** P1 and P2 have passed **and** you separately send `Approve F4`.
 - **If it fails or is never run:** per-address limits stay off, `upload-file` is not changed, shop-only limits (C1, C2) still work.
 Approval needed: `Approve P1` (and later `Approve P2-BUILD`, `Approve P2-RUN`). Exact sentences: `docs/STAGING_EXECUTION_PLAN.md`.
 
