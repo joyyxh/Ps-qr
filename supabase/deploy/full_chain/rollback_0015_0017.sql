@@ -1,0 +1,55 @@
+-- Rollback of 0015, 0016, 0017 (licence foundation, admin functions, read functions). Written and tested locally:
+-- applied to a database at the staging state, then this script, the schema roll-up returns to the start state.
+-- It removes only objects those three migrations created. DATA WARNING: it drops the licence tables and every row in them.
+-- On staging and production those tables are empty unless licences were granted after the migration: export first if so.
+begin;
+drop index if exists public.shops_name_pattern_idx;
+drop index if exists public.shops_slug_pattern_idx;
+drop table if exists public.licence_audit_log cascade;
+drop table if exists public.licence_config cascade;
+drop table if exists public.licence_coverages cascade;
+drop table if exists public.licence_denial_windows cascade;
+drop table if exists public.licence_denials cascade;
+drop table if exists public.licence_requests cascade;
+drop table if exists public.platform_admins cascade;
+drop table if exists public.shop_licence_meta cascade;
+drop function if exists public.admin_search_shops(text,integer);
+drop function if exists public.admin_shop_audit(uuid,timestamp with time zone,uuid,integer);
+drop function if exists public.admin_shop_licence(uuid);
+drop function if exists public.is_platform_admin();
+drop function if exists public.licence_admin_allowed_keys(text);
+drop function if exists public.licence_admin_canonical_bytes(text,uuid,uuid,bigint,boolean,text,text,text,uuid,timestamp with time zone,timestamp with time zone,boolean);
+drop function if exists public.licence_admin_core(text,uuid,jsonb);
+drop function if exists public.licence_admin_deny(text,text,uuid,uuid);
+drop function if exists public.licence_admin_extend(uuid,jsonb);
+drop function if exists public.licence_admin_grant(uuid,jsonb);
+drop function if exists public.licence_admin_overlaps(uuid,text,timestamp with time zone,timestamp with time zone,uuid);
+drop function if exists public.licence_admin_plan_grant(text,timestamp with time zone,timestamp with time zone,boolean,timestamp with time zone);
+drop function if exists public.licence_admin_read_gate(text);
+drop function if exists public.licence_admin_reject(text);
+drop function if exists public.licence_admin_replace(uuid,jsonb);
+drop function if exists public.licence_admin_replay_result(uuid,text,uuid,bigint);
+drop function if exists public.licence_admin_revoke(uuid,jsonb);
+drop function if exists public.licence_admin_snapshot(licence_coverages);
+drop function if exists public.licence_audit_log_guard();
+drop function if exists public.licence_backdate_window_days();
+drop function if exists public.licence_calendar_end(timestamp with time zone,text);
+drop function if exists public.licence_canon_text(text);
+drop function if exists public.licence_coverages_guard();
+drop function if exists public.licence_denial_windows_guard();
+drop function if exists public.licence_denials_guard();
+drop function if exists public.licence_hash_bool(boolean);
+drop function if exists public.licence_hash_field(integer,bytea);
+drop function if exists public.licence_hash_int(bigint);
+drop function if exists public.licence_hash_null();
+drop function if exists public.licence_hash_text(text);
+drop function if exists public.licence_hash_ts(timestamp with time zone);
+drop function if exists public.licence_hash_uuid(uuid);
+drop function if exists public.licence_lock_shop(uuid,text);
+drop function if exists public.licence_parse_instant(text);
+drop function if exists public.licence_requests_guard();
+drop function if exists public.licence_try_uuid(text);
+drop function if exists public.shop_licence_meta_guard();
+drop function if exists public.shop_licence_state(uuid,timestamp with time zone);
+drop function if exists public.shop_licence_status(uuid);
+commit;

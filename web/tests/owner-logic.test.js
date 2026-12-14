@@ -6,6 +6,8 @@ import {
   validateService,
   validateShopDetails,
   validateSlug,
+  shopLimitMessage,
+  SHOP_LIMIT_MESSAGE,
 } from '../src/logic.js';
 
 test('validateSlug accepts simple web addresses and lowercases them', () => {
@@ -116,4 +118,17 @@ test('validateService marks a service hidden only when the box is unticked', () 
   const base = { name: 'X', pricingUnit: 'per_side', bwPrice: '2', colourPrice: '' };
   assert.equal(validateService({ ...base, isActive: false }).is_active, false);
   assert.equal(validateService({ ...base, isActive: true }).is_active, true);
+});
+
+test('shopLimitMessage turns the pilot shop cap error into a friendly message and ignores other errors', () => {
+  assert.equal(shopLimitMessage({ code: 'QR001', message: 'anything' }), SHOP_LIMIT_MESSAGE);
+  assert.equal(
+    shopLimitMessage({ message: 'QRquick is in a limited pilot and has reached its maximum of 30 shops. New shops cannot be created right now.' }),
+    SHOP_LIMIT_MESSAGE,
+  );
+  assert.match(shopLimitMessage({ code: 'QR002' }), /try again/);
+  assert.match(SHOP_LIMIT_MESSAGE, /existing shops and orders are not affected/i);
+  for (const other of [null, undefined, {}, { code: '23505', message: 'duplicate key' }, { code: '42501' }]) {
+    assert.equal(shopLimitMessage(other), '');
+  }
 });

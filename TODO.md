@@ -11,7 +11,7 @@
 
 - [ ] Customer can open a valid shop QR without registering, logging in, or providing an email address.
 - [ ] Customer can select PDF, JPG/JPEG, and PNG files; reject unsupported, oversized, malformed, or interrupted uploads safely.
-- [ ] Customer can configure supported black-and-white/colour, single/double-sided, copies, page range/selected pages, paper size, orientation, fit-to-page, crop, and image adjustments, with sensible defaults and preview where practical.
+- [ ] Customer can configure supported black-and-white/colour, single/double-sided, copies, page range/selected pages, paper size, orientation, fit-to-page, and image adjustments, with sensible defaults and preview where practical. (Crop and brightness/contrast for JPEG and PNG pictures are built in the customer page; passport sheet layout and PDF cropping are not.)
 - [ ] Customer sees server-measured pages and server-calculated price before submission; no client price or total is trusted.
 - [ ] Customer can choose UPI or cash; UPI is only marked payment-verification-pending until an owner verifies it; cash remains pending according to shop policy.
 - [ ] Customer receives a secure unguessable tracking token and can see order status without an account.
@@ -20,7 +20,7 @@
 ## Owner/admin access
 
 - [ ] Only owners/staff access registration, login, shop management, order management, payment verification, and printer controls.
-- [ ] Repair and test Supabase email confirmation, password recovery, HTTPS redirect configuration, secure callback, session persistence, and logout.
+- [ ] Username-and-password owner sign-in, recovery codes, session persistence and logout work in the web app, APK and desktop app. (Email confirmation was replaced by usernames, `docs/AUTH_REDESIGN.md`; automated tests exist, physical-device check pending.)
 - [ ] Owner setup supports shop details, QR generation, UPI QR upload, prices, services, paper sizes, printer capabilities, and staff access where implemented.
 - [ ] Owner dashboard supports new, payment-pending, paid/confirmed, waiting-to-print, printing, completed, cancelled, rejected, refund/dispute records, statistics, revenue/payment summaries, search, filters, history, printer status, and settings.
 - [ ] Every authorization decision is enforced server-side with Supabase RLS/RPC/edge-function checks, not only hidden UI controls.

@@ -1,0 +1,33 @@
+name: Desktop lockfile (one-off generator)
+
+# desktop/ has no package-lock.json, so every build resolves transitive packages afresh and is not reproducible.
+# This workflow resolves the two pinned packages once and commits the lockfile to this branch (the pull request branch only).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [stage7-implementation-2026-11-13]
+    paths:
+      - '.github/workflows/desktop-lockfile.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cd desktop && npm install --package-lock-only --no-audit --no-fund && grep -c '"resolved"' package-lock.json
+      - name: Commit the lockfile to this branch (only if it is new)
+        run: |
+          set -euo pipefail
+          if git ls-files --error-unmatch desktop/package-lock.json >/dev/null 2>&1; then echo 'already committed'; exit 0; fi
+          git config user.name 'github-actions'
+          git config user.email 'github-actions@users.noreply.github.com'
+          git add desktop/package-lock.json
+          git commit -m 'desktop: add package-lock.json (reproducible installs)'
+          git push origin HEAD:${GITHUB_REF_NAME}

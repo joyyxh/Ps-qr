@@ -164,3 +164,21 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function isUuid(value) {
   return typeof value === 'string' && UUID.test(value);
 }
+
+/**
+ * The address the platform gateway saw for this request, used only to key the anonymous upload counter.
+ * The caller controls everything LEFT of the last X-Forwarded-For entry, so only the LAST entry (appended by the
+ * platform) is used. CF-Connecting-IP and X-Real-IP are ignored: a caller can send them. Anything that is not
+ * shaped like an IP address, or no header at all, gives the shared key 'unknown'.
+ * Whether the platform really appends the caller's address last is proven only by the staging probe
+ * (docs/RATE_LIMITS.md); until then this is the safest available reading, strictly harder to bypass than the
+ * first entry the function used before.
+ * @param {{get(name: string): string | null}} headers
+ * @returns {string}
+ */
+export function uploadClientKey(headers) {
+  const raw = headers.get('x-forwarded-for') ?? '';
+  const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
+  const last = parts.length ? parts[parts.length - 1] : '';
+  return /^[0-9a-fA-F:.]{2,45}$/.test(last) ? last.toLowerCase() : 'unknown';
+}

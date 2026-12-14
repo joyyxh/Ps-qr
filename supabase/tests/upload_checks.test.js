@@ -14,6 +14,7 @@ import {
   nameFromHeader,
   parseShopSlug,
   readBodyLimited,
+  uploadClientKey,
 } from '../functions/upload-file/checks.js';
 
 const PDF_HEAD = new TextEncoder().encode('%PDF-1.7\n');
@@ -158,4 +159,36 @@ test('isUuid accepts only canonical UUIDs', () => {
   assert.equal(isUuid('491a5b8f8c1c4339861e7e434e367620'), false);
   assert.equal(isUuid('not-a-uuid'), false);
   assert.equal(isUuid(42), false);
+});
+
+test('uploadClientKey trusts only the last X-Forwarded-For entry and ignores other client-written headers', () => {
+  const h = (o) => ({ get: (n) => o[n.toLowerCase()] ?? null });
+  assert.equal(uploadClientKey(h({ 'x-forwarded-for': '203.0.113.9' })), '203.0.113.9');
+  // a caller prepends fake entries; the platform appended the real one last
+  assert.equal(uploadClientKey(h({ 'x-forwarded-for': '1.1.1.1, 2.2.2.2, 203.0.113.9' })), '203.0.113.9');
+  assert.equal(uploadClientKey(h({ 'x-forwarded-for': '9.9.9.9, 203.0.113.9' })), uploadClientKey(h({ 'x-forwarded-for': '8.8.8.8, 203.0.113.9' })));
+  // other client-controlled headers never decide the key
+  assert.equal(uploadClientKey(h({ 'x-forwarded-for': '203.0.113.9', 'cf-connecting-ip': '5.5.5.5', 'x-real-ip': '6.6.6.6' })), '203.0.113.9');
+  assert.equal(uploadClientKey(h({ 'cf-connecting-ip': '5.5.5.5', 'x-real-ip': '6.6.6.6' })), 'unknown');
+  // junk or missing values share the one 'unknown' key rather than creating a fresh key per request
+  for (const junk of ['', ' , ', 'not an ip', '<script>', 'a'.repeat(100)]) {
+    assert.equal(uploadClientKey(h({ 'x-forwarded-for': junk })), 'unknown');
+  }
+  assert.equal(uploadClientKey(h({ 'x-forwarded-for': '2001:DB8::1' })), '2001:db8::1');
+});
+
+test('an upload interrupted by the connection ends with an error and returns no bytes', async () => {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(1000));
+      controller.error(new Error('connection reset'));
+    },
+  });
+  await assert.rejects(() => readBodyLimited(stream, 1 << 20), /connection reset/);
+});
+
+test('an empty or malformed body is refused before anything could be stored', async () => {
+  assert.equal((await readBodyLimited(null)).byteLength, 0);
+  assert.throws(() => checkBytes(new Uint8Array(0)), UploadError);
+  assert.throws(() => checkBytes(Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x00])), UploadError); // a zip is not accepted
 });
